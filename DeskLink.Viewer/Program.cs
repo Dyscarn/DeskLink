@@ -1,5 +1,6 @@
 ﻿using System.Net.Sockets;
 using System.Text;
+using DeskLink.Core;
 
 const string Host = "127.0.0.1";
 const int Port = 5000;
@@ -17,11 +18,10 @@ Console.WriteLine("Conectado!");
 
 NetworkStream stream = client.GetStream();
 
-byte[] buffer = new byte[1024];
-int bytesRead = await stream.ReadAsync(buffer);
-string message = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+Message message = await MessageReader.ReadAsync(stream);
+string text = Encoding.UTF8.GetString(message.Payload);
 
-Console.WriteLine($"Recibido \"{message}\".");
+Console.WriteLine($"Recibido \"{text}\".");
 
 Console.WriteLine("Pulsa Enter para salir.");
 Console.ReadLine();

@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using DeskLink.Core;
 
 const int Port = 5000;
 
@@ -21,7 +22,7 @@ await using NetworkStream stream = client.GetStream();
 
 string message = "😭son";
 byte[] bytes = Encoding.UTF8.GetBytes(message);
-await stream.WriteAsync(bytes);
+await MessageWriter.WriteAsync(stream, MessageType.Welcome, bytes);
 
 Console.WriteLine($"Mensaje \"{message}\" enviado.");
 
