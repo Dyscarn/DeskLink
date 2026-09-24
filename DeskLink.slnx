@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="DeskLink.Host/DeskLink.Host.csproj" />
+  <Project Path="DeskLink.Viewer/DeskLink.Viewer.csproj" />
+</Solution>
