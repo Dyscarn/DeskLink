@@ -12,4 +12,9 @@ public enum MessageType : byte
     MouseButton = 8,
     Keyboard = 9,
     Disconnect = 10,
+	
+	AuthChallenge = 11,
+	AuthResponse = 12,
+	AuthSuccess = 13,
+	AuthFailure = 14,
 }
