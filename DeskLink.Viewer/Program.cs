@@ -9,29 +9,29 @@ Console.WriteLine("DeskLink Viewer");
 Console.WriteLine("===============");
 Console.WriteLine();
 
-Console.WriteLine($"Conectando a {Host}:{Port}...");
+Console.WriteLine($"Connecting to {Host}:{Port}...");
 
 TcpClient client = new();
 
 await client.ConnectAsync(Host, Port);
 NetworkStream stream = client.GetStream();
 
-Console.WriteLine("Conectado!");
+Console.WriteLine("Connected!");
 
 Message challenge = await MessageReader.ReadAsync(stream);
 if(challenge.Header.Type != MessageType.AuthChallenge)
 {
-	Console.Write("Se esperó un reto de autenticación.");
+	Console.Write("Auth challenge expected.");
 	return;
 }
 
 Console.WriteLine();
-Console.WriteLine("Inserte el PIN del Host: ");
+Console.WriteLine("Input the host's PIN: ");
 
 string? pin = Console.ReadLine();
 if (string.IsNullOrWhiteSpace(pin))
 {
-	Console.WriteLine("No se ha introducido un PIN.");
+	Console.WriteLine("No PIN has been input.");
 	return;
 }
 
@@ -41,19 +41,19 @@ Message result = await MessageReader.ReadAsync(stream);
 switch (result.Header.Type)
 {
 	case MessageType.AuthSuccess:
-		Console.WriteLine("Autenticación exitosa.");
+		Console.WriteLine("Auth successful.");
 		break;
 	
 	case MessageType.AuthFailure:
-		Console.WriteLine("Autenticación fallida.");
+		Console.WriteLine("Failed auth.");
 		break;
 	
 	default:
-		Console.WriteLine($"Respuesta inesperada: {result.Header.Type}");
+		Console.WriteLine($"Unexpected response: {result.Header.Type}");
 		break;
 }
 
 Console.WriteLine();
-Console.WriteLine("Pulsa Enter para salir.");
+Console.WriteLine("Press Enter to exit.");
 Console.ReadLine();
 
