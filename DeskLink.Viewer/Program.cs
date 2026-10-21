@@ -22,30 +22,14 @@ await client.ConnectAsync(Host, Port);
 Console.WriteLine("Connected!");
 
 string? pinnedFingerprint = LoadPinnedFingerprint(Host);
+bool isFirstConnection = pinnedFingerprint == null;
+string? pendingFingerprint = null;
 
-if(pinnedFingerprint == null)
+if(isFirstConnection)
 {
-	Console.WriteLine();
-	Console.WriteLine("This is the first connection to this host.");
-	Console.WriteLine("Compare the certificate fingerprint below");
-	Console.WriteLine("with the one displayed by the DeskLink Host.");
-	
-	Console.WriteLine();
-	
-	Console.Write("Host certificate fingerprint: ");
-	string? input = Console.ReadLine();
-	
-	if(string.IsNullOrWhiteSpace(input))
-	{
-		Console.WriteLine("No certificate fingerprint entered.");
-		return;
-	}
-	
-	pinnedFingerprint = NormalizeFingerprint(input);
-	
-	Console.WriteLine();
+	Console.WriteLine("First connection -- auto-accepting certificate (TOFU)...");
 }
-else Console.WriteLine("Using previously pinned certificate.");
+else Console.WriteLine("Using previously pinned / cached certificate.");
 
 await using NetworkStream networkStream = client.GetStream();
 await using SslStream stream = new(
@@ -62,6 +46,13 @@ await using SslStream stream = new(
 				return false;
 			
 			string actualFingerprint = GetCertificateFingerprint(certificate2);
+			
+			if(isFirstConnection)
+			{
+				//TOFU
+				pendingFingerprint = actualFingerprint;
+				return true;
+			}
 			
 			return string.Equals(actualFingerprint, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
 		}
@@ -122,7 +113,11 @@ switch (result.Header.Type)
 	case MessageType.AuthSuccess:
 		Console.WriteLine("Auth successful.");
 		
-		SavePinnedFingerprint(Host, pinnedFingerprint);
+		if(isFirstConnection)
+		{
+			pinnedFingerprint = pendingFingerprint!;
+			SavePinnedFingerprint(Host, pinnedFingerprint);
+		}
 		
 		break;
 	
@@ -204,6 +199,9 @@ static string? LoadPinnedFingerprint(string host)
 
 static void SavePinnedFingerprint(string host, string fingerprint)
 {
+	if(string.IsNullOrEmpty(fingerprint))
+		return;
+	
 	string path = GetPinFilePath(host);
 	File.WriteAllText(path, NormalizeFingerprint(fingerprint));
 }
