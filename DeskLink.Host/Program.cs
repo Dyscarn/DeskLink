@@ -35,84 +35,87 @@ Console.WriteLine();
 Console.WriteLine($"Listening on 127.0.0.1:{Port}");
 Console.WriteLine("Waiting for a viewer...");
 
-using TcpClient client = await listener.AcceptTcpClientAsync();
-Console.WriteLine("Viewer conectado!");
-await using NetworkStream networkStream = client.GetStream();
-await using SslStream stream = new(networkStream);
+bool running = true;
+while(running) {
+	using TcpClient client = await listener.AcceptTcpClientAsync();
+	Console.WriteLine("Viewer conectado!");
+	await using NetworkStream networkStream = client.GetStream();
+	await using SslStream stream = new(networkStream);
 
-try
-{
-	await stream.AuthenticateAsServerAsync(
-		new SslServerAuthenticationOptions
-		{
-			ServerCertificate = certificate,
-			
-			EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
-			
-			CertificateRevocationCheckMode = X509RevocationMode.NoCheck
-		}
-	);
-	
-	Console.WriteLine("TLS established.");
-	Console.WriteLine();
-}
-catch(Exception ex) when (ex is AuthenticationException or IOException)
-{
-	Console.WriteLine($"TLS authentication failed: {ex.Message}");
-	return;
-}
-
-byte[] challenge = RandomNumberGenerator.GetBytes(32);
-
-await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, challenge);
-Console.WriteLine("Auth challenge sent.");
-
-byte[] expectedResponse = ComputePinProof(pin, challenge);
-bool authenticated = false;
-
-for(int attempt = 1; attempt <= 5; attempt++)
-{
-	Message response = await MessageReader.ReadAsync(stream);
-	if(response.Header.Type != MessageType.AuthResponse)
+	try
 	{
-		Console.WriteLine($"Unexpected message. Expected {MessageType.AuthResponse}.");
+		await stream.AuthenticateAsServerAsync(
+			new SslServerAuthenticationOptions
+			{
+				ServerCertificate = certificate,
+				
+				EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
+				
+				CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+			}
+		);
+		
+		Console.WriteLine("TLS established.");
+		Console.WriteLine();
+	}
+	catch(Exception ex) when (ex is AuthenticationException or IOException)
+	{
+		Console.WriteLine($"TLS authentication failed: {ex.Message}");
 		return;
 	}
-	
-	if(response.Payload.Length != expectedResponse.Length)
+
+	byte[] challenge = RandomNumberGenerator.GetBytes(32);
+
+	await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, challenge);
+	Console.WriteLine("Auth challenge sent.");
+
+	byte[] expectedResponse = ComputePinProof(pin, challenge);
+	bool authenticated = false;
+
+	for(int attempt = 1; attempt <= 5; attempt++)
 	{
-		Console.WriteLine("Invalid authentication response.");
-		continue;
+		Message response = await MessageReader.ReadAsync(stream);
+		if(response.Header.Type != MessageType.AuthResponse)
+		{
+			Console.WriteLine($"Unexpected message. Expected {MessageType.AuthResponse}.");
+			return;
+		}
+		
+		if(response.Payload.Length != expectedResponse.Length)
+		{
+			Console.WriteLine("Invalid authentication response.");
+			continue;
+		}
+		
+		if(CryptographicOperations.FixedTimeEquals(response.Payload, expectedResponse))
+		{
+			authenticated = true;
+			break;
+		}
+		
+		Console.WriteLine($"Invalid PIN attempt {attempt}/5.");
+		
+		await MessageWriter.WriteAsync(
+			stream,
+			MessageType.AuthFailure,
+			Encoding.UTF8.GetBytes("Invalid PIN.")
+		);
+		
+		await Task.Delay(500);
 	}
-	
-	if(CryptographicOperations.FixedTimeEquals(response.Payload, expectedResponse))
+
+	CryptographicOperations.ZeroMemory(expectedResponse);
+
+	if(!authenticated)
 	{
-		authenticated = true;
-		break;
+		Console.WriteLine("Authentication failed.");
+		return;
 	}
-	
-	Console.WriteLine($"Invalid PIN attempt {attempt}/5.");
-	
-	await MessageWriter.WriteAsync(
-		stream,
-		MessageType.AuthFailure,
-		Encoding.UTF8.GetBytes("Invalid PIN.")
-	);
-	
-	await Task.Delay(500);
+
+	Console.WriteLine("Successful authentication.");
+
+	await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."));
 }
-
-CryptographicOperations.ZeroMemory(expectedResponse);
-
-if(!authenticated)
-{
-	Console.WriteLine("Authentication failed.");
-	return;
-}
-
-Console.WriteLine("Successful authentication.");
-
-await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."));
 
 listener.Stop();
 

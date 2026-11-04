@@ -6,5 +6,5 @@ public static class ProtocolConstants
 	public const byte Version = 1;
 	
 	public const int HeaderSize = 8;
-	public const uint MaxPayloadSize = 10 * (1024 ^ 2);
+	public const uint MaxPayloadSize = 10 * 1024 * 1024;
 }

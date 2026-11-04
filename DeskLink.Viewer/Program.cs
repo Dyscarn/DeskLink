@@ -3,17 +3,17 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using DeskLink.Core;
 
 const string Host = "192.168.1.3";
 const int Port = 5000;
 
-Console.WriteLine("DeskLink Viewer");
-Console.WriteLine("===============");
-Console.WriteLine();
-
-Console.WriteLine($"Connecting to {Host}:{Port}...");
+Util.WriteLines([
+	"DeskLink Viewer",
+	"===============",
+	"",
+	$"Connecting to {Host}:{Port}..."
+]);
 
 TcpClient client = new();
 
@@ -21,7 +21,7 @@ await client.ConnectAsync(Host, Port);
 
 Console.WriteLine("Connected!");
 
-string? pinnedFingerprint = LoadPinnedFingerprint(Host);
+string? pinnedFingerprint = AuthenticationUtil.LoadPinnedFingerprint(Host);
 bool isFirstConnection = pinnedFingerprint == null;
 string? pendingFingerprint = null;
 
@@ -45,7 +45,7 @@ await using SslStream stream = new(
 				DateTime.UtcNow > certificate2.NotAfter.ToUniversalTime())
 				return false;
 			
-			string actualFingerprint = GetCertificateFingerprint(certificate2);
+			string actualFingerprint = AuthenticationUtil.GetCertificateFingerprint(certificate2);
 			
 			if(isFirstConnection)
 			{
@@ -73,11 +73,42 @@ try
 }
 catch (AuthenticationException)
 {
-	Console.WriteLine();
-	Console.WriteLine("TLS authentication failed.");
-	Console.WriteLine("If this is intentional, remove the stored pin and pair the host again.");
+	Util.WriteLines([
+		"",
+		"TLS authentication failed.",
+		"If this is intentional, remove the stored pin and pair the host again."
+	]);
 	return;
 }
+
+Util.WriteLines([
+	"Due to security reasons, as this is the first connection to this host,",
+	"you must confirm that the fingerprint sent to you is the same as displayed",
+	"in the host to check if an attacker is intercepting this signal.",
+	"",
+	"If you don't know what to do here, ask IT or read the usage manual.",
+	"",
+	$"Fingerprint: {pendingFingerprint}"
+]);
+string? fingerprintConfirmation = null;
+do
+{
+	Console.WriteLine("Does this match the fingerprint on the host? (y/n): ");
+	string? confirmation = Console.ReadLine();
+	if(confirmation == null || (confirmation.ToLower() != "y" && confirmation.ToLower() != "n"))
+	{
+		Console.WriteLine("Invalid answer.");
+		continue;
+	}
+	if(confirmation.ToLower() == "n")
+	{
+		Console.WriteLine("Invalid fingerprint, stopping program.");
+		
+		
+		return;
+	}
+}
+while(fingerprintConfirmation == null);
 
 Message challenge = await MessageReader.ReadAsync(stream);
 if(challenge.Header.Type != MessageType.AuthChallenge)
@@ -101,7 +132,7 @@ if (string.IsNullOrWhiteSpace(pin))
 	return;
 }
 
-byte[] proof = ComputePinProof(pin, challenge.Payload);
+byte[] proof = AuthenticationUtil.ComputePinProof(pin, challenge.Payload);
 
 await MessageWriter.WriteAsync(stream, MessageType.AuthResponse, proof);
 CryptographicOperations.ZeroMemory(proof);
@@ -116,7 +147,7 @@ switch (result.Header.Type)
 		if(isFirstConnection)
 		{
 			pinnedFingerprint = pendingFingerprint!;
-			SavePinnedFingerprint(Host, pinnedFingerprint);
+			AuthenticationUtil.SavePinnedFingerprint(Host, pinnedFingerprint);
 		}
 		
 		break;
@@ -133,75 +164,3 @@ switch (result.Header.Type)
 Console.WriteLine();
 Console.WriteLine("Press Enter to exit.");
 Console.ReadLine();
-
-static byte[] ComputePinProof(string pin, ReadOnlySpan<byte> challenge)
-{
-	byte[] pinKey = SHA256.HashData(Encoding.UTF8.GetBytes(pin));
-	byte[] prefix = "DeskLink/Auth/v1"u8.ToArray();
-	byte[] data = new byte[prefix.Length + challenge.Length];
-	
-	prefix.CopyTo(data, 0);
-	
-	challenge.CopyTo(data.AsSpan(prefix.Length));
-	
-	byte[] result = HMACSHA256.HashData(pinKey, data);
-	
-	CryptographicOperations.ZeroMemory(pinKey);
-	
-	return result;
-}
-
-static string GetCertificateFingerprint(X509Certificate certificate)
-{
-	byte[] hash = SHA256.HashData(certificate.GetRawCertData());
-	return NormalizeFingerprint(Convert.ToHexString(hash));
-}
-
-static string NormalizeFingerprint(string fingerprint)
-{
-	return new string(
-		fingerprint
-			.Where(Uri.IsHexDigit)
-			.Select(char.ToUpperInvariant)
-			.ToArray()
-	);
-}
-
-static string GetPinFilePath(string host)
-{
-	string directory = Path.Combine(
-		Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-		"DeskLink",
-		"PinnedHosts"
-	);
-	
-	Directory.CreateDirectory(directory);
-	
-	byte[] hostHash = SHA256.HashData(Encoding.UTF8.GetBytes(host));
-	string fileName = Convert.ToHexString(hostHash) + ".fingerprint";
-	return Path.Combine(directory, fileName);
-}
-
-static string? LoadPinnedFingerprint(string host)
-{
-	string path = GetPinFilePath(host);
-	
-	if(!File.Exists(path))
-		return null;
-	
-	string value = File.ReadAllText(path);
-	
-	if(string.IsNullOrWhiteSpace(value))
-		return null;
-	
-	return NormalizeFingerprint(value);
-}
-
-static void SavePinnedFingerprint(string host, string fingerprint)
-{
-	if(string.IsNullOrEmpty(fingerprint))
-		return;
-	
-	string path = GetPinFilePath(host);
-	File.WriteAllText(path, NormalizeFingerprint(fingerprint));
-}

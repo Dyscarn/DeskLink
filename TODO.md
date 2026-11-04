@@ -1,0 +1,24 @@
+# TO-DO list for DeskLink
+
+- [ ] Phase 0 - Stability
+	- [x] Strengthen TOFU against MITM (possibly)
+	- [ ] Bind PIN to cert / session
+	- [x] Prevent stopping the listener after just one client
+	- [x] Unify fingerprint format on both host and client
+- [ ] Phase 1 - Core Remote Desktop
+	- [ ] Capture with DXGI
+	- [ ] Encoding with JPEG / H.264 (check)
+	- [ ] Send over the network
+	- [ ] Decode to a WriteableBitmap and display it with WPF
+	- [ ] Handling backing up queue (adaptive FPS)
+	- [ ] Cursor capture
+	- [ ] Multi-monitor support
+- [ ] Phase 2 - Architecture
+	- [ ] Convert DeskLink.Viewer to WPF
+	- [ ] Blazor launching Viewer for screen sharing
+	- [ ] Input injection
+- [ ] Phase 3 - Polish
+	- [ ] Reconnection handling
+	- [ ] Session start/end lifecycle
+	- [ ] Frame pacing & bandwidth adaptation
+	- [ ] Logging / diagnostics
