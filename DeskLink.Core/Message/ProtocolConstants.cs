@@ -7,4 +7,5 @@ public static class ProtocolConstants
 	
 	public const int HeaderSize = 8;
 	public const uint MaxPayloadSize = 10 * 1024 * 1024;
+	public const int NET_PORT = 5000;
 }

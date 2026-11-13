@@ -5,19 +5,29 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using DeskLink.Core;
 
-const string Host = "192.168.1.3";
-const int Port = 5000;
+string? Host = null;
+while(Host == null)
+{
+	Console.WriteLine("Insert the host's IP: ");
+	string? answer = Console.ReadLine();
+	if(answer == null)
+	{
+		Console.WriteLine("Empty answer.");
+		continue;
+	}
+	Host = answer;
+}
 
 Util.WriteLines([
 	"DeskLink Viewer",
 	"===============",
 	"",
-	$"Connecting to {Host}:{Port}..."
+	$"Connecting to {Host}:{ProtocolConstants.NET_PORT}..."
 ]);
 
 TcpClient client = new();
 
-await client.ConnectAsync(Host, Port);
+await client.ConnectAsync(Host, ProtocolConstants.NET_PORT);
 
 Console.WriteLine("Connected!");
 
@@ -110,20 +120,28 @@ do
 }
 while(fingerprintConfirmation == null);
 
-Message challenge = await MessageReader.ReadAsync(stream);
-if(challenge.Header.Type != MessageType.AuthChallenge)
+Message challengeMsg = await MessageReader.ReadAsync(stream);
+if(challengeMsg.Header.Type != MessageType.AuthChallenge)
 {
 	Console.Write("Authentication challenge expected.");
 	return;
 }
-if(challenge.Payload.Length != 32)
+if(challengeMsg.Payload.Length != 64)
 {
 	Console.WriteLine("Invalid authentication length.");
 	return;
 }
 
-Console.WriteLine();
-Console.WriteLine("Input the host's PIN: ");
+byte[] serverCertHash = challengeMsg.Payload[..32];
+byte[] challenge = challengeMsg.Payload[32..];
+
+Util.WriteLines([
+	"Make sure to verify that this challenge was also sent",
+	"by the actual Host you want to connect to instead of a third-party.",
+	$"Auth challenge sender fingerprint: {AuthenticationUtil.GetDisplayableFingerprint(serverCertHash)}",
+	"",
+	"Input the host's PIN: ",
+]);
 
 string? pin = Console.ReadLine();
 if (string.IsNullOrWhiteSpace(pin))
@@ -132,7 +150,7 @@ if (string.IsNullOrWhiteSpace(pin))
 	return;
 }
 
-byte[] proof = AuthenticationUtil.ComputePinProof(pin, challenge.Payload);
+byte[] proof = AuthenticationUtil.ComputePinProof(pin, challenge, serverCertHash);
 
 await MessageWriter.WriteAsync(stream, MessageType.AuthResponse, proof);
 CryptographicOperations.ZeroMemory(proof);

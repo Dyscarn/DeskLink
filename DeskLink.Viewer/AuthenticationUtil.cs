@@ -4,32 +4,34 @@ using System.Text;
 
 class AuthenticationUtil
 {
-	public static byte[] ComputePinProof(string pin, ReadOnlySpan<byte> challenge)
+	public static byte[] ComputePinProof(string pin, ReadOnlySpan<byte> challenge, ReadOnlySpan<byte> serverCertHash)
 	{
 		byte[] pinKey = SHA256.HashData(Encoding.UTF8.GetBytes(pin));
 		byte[] prefix = "DeskLink/Auth/v1"u8.ToArray();
-		byte[] data = new byte[prefix.Length + challenge.Length];
 		
+		byte[] data = new byte[prefix.Length + challenge.Length + serverCertHash.Length];
 		prefix.CopyTo(data, 0);
-		
 		challenge.CopyTo(data.AsSpan(prefix.Length));
+		serverCertHash.CopyTo(data.AsSpan(prefix.Length + challenge.Length));
 		
 		byte[] result = HMACSHA256.HashData(pinKey, data);
-		
 		CryptographicOperations.ZeroMemory(pinKey);
-		
 		return result;
+	}
+	
+	public static string GetDisplayableFingerprint(byte[] hash)
+	{
+		return Convert
+			.ToHexString(hash)
+			.Chunk(2)
+			.Select(x => new string(x))
+			.Aggregate((current, next) => $"{current}:{next}");
 	}
 
 	public static string GetCertificateFingerprint(X509Certificate certificate)
 	{
 		byte[] hash = SHA256.HashData(certificate.GetRawCertData());
-		return NormalizeFingerprint(Convert
-			.ToHexString(hash)
-			.Chunk(2)
-			.Select(x => new string(x))
-			.Aggregate((current, next) => $"{current}:{next}")
-		);
+		return NormalizeFingerprint(GetDisplayableFingerprint(hash));
 	}
 
 	private static string NormalizeFingerprint(string fingerprint)
