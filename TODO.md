@@ -1,20 +1,21 @@
 # TO-DO list for DeskLink
 
-- [x] Phase 0.1 - Barebones project
-	- [x] Project setup
-	- [x] Blazor Hybrid import
-	- [x] Basic communication between two peers without SSL
-		- [x] Have Host listen for Viewers connecting to it (use a specific IP as a placeholder for VBox)
-- [x] Phase 0.2 - Basic security
-	- [x] PIN authentication
-	- [x] Self-signed certificate creation
-	- [x] Migrating to SslStream
-- [x] Phase 0.3 - Stability
-	- [x] Strengthen TOFU against MITM (fingerprint confirmation on Viewer if the Host isn't already registered locally)
-	- [x] Bind PIN to cert / session
-	- [x] Prevent stopping the listener after just one client
-	- [x] Unify fingerprint format on both host and client
-	- [x] Filter IPs by valid ones inside the same LAN and those that are hosting
+- [x] Phase 0 - Project base
+	- [x] Phase 0.1 - Barebones project
+		- [x] Project setup
+		- [x] Blazor Hybrid import
+		- [x] Basic communication between two peers without SSL
+			- [x] Have Host listen for Viewers connecting to it (use a specific IP as a placeholder for VBox)
+	- [x] Phase 0.2 - Basic security
+		- [x] PIN authentication
+		- [x] Self-signed certificate creation
+		- [x] Migrating to SslStream
+	- [x] Phase 0.3 - Stability
+		- [x] Strengthen TOFU against MITM (fingerprint confirmation on Viewer if the Host isn't already registered locally)
+		- [x] Bind PIN to cert / session
+		- [x] Prevent stopping the listener after just one client
+		- [x] Unify fingerprint format on both host and client
+		- [x] Filter IPs by valid ones inside the same LAN and those that are hosting
 - [ ] Phase 1 - Core Remote Desktop
 	- [ ] Capture with DXGI
 	- [ ] Encoding with JPEG / H.264 (check)
