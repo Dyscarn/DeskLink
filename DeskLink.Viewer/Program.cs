@@ -32,6 +32,7 @@ await client.ConnectAsync(Host, ProtocolConstants.NET_PORT);
 Console.WriteLine("Connected!");
 
 string? pinnedFingerprint = AuthenticationUtil.LoadPinnedFingerprint(Host);
+// first connection means trust on first use: accept the cert, then make the user eyeball the fingerprint
 bool isFirstConnection = pinnedFingerprint == null;
 string? pendingFingerprint = null;
 
@@ -59,7 +60,7 @@ await using SslStream stream = new(
 			
 			if(isFirstConnection)
 			{
-				//TOFU
+				// trust on first use, we remember the fingerprint after the user confirms it
 				pendingFingerprint = actualFingerprint;
 				return true;
 			}
@@ -132,6 +133,7 @@ if(challengeMsg.Payload.Length != 64)
 	return;
 }
 
+// first 32 bytes are the cert hash, the rest is the challenge
 byte[] serverCertHash = challengeMsg.Payload[..32];
 byte[] challenge = challengeMsg.Payload[32..];
 
@@ -150,6 +152,7 @@ if (string.IsNullOrWhiteSpace(pin))
 	return;
 }
 
+// never send the pin itself, only the proof derived from it
 byte[] proof = AuthenticationUtil.ComputePinProof(pin, challenge, serverCertHash);
 
 await MessageWriter.WriteAsync(stream, MessageType.AuthResponse, proof);

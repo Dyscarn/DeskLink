@@ -7,6 +7,7 @@ using DeskLink.Core;
 
 class AuthenticationUtil
 {
+	// derive a key from the pin, then hmac the prefix, challenge and cert hash. both sides must compute the exact same thing
 	public static byte[] ComputePinProof(string pin, ReadOnlySpan<byte> challenge, ReadOnlySpan<byte> serverCertHash)
 	{
 		byte[] pinKey = SHA256.HashData(Encoding.UTF8.GetBytes(pin));

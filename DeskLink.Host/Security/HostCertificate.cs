@@ -19,6 +19,7 @@ public static class HostCertificate
 	private static readonly string ThumbprintFile =
 		Path.Combine(AppDirectory, "host-certificate.txt");
 	
+	// reuse the cert from last time so the fingerprint doesn't change, otherwise the viewer has to re-pair on every launch
 	public static X509Certificate2 GetOrCreate()
 	{
 		Directory.CreateDirectory(AppDirectory);
@@ -65,7 +66,7 @@ public static class HostCertificate
 			Console.WriteLine($"Thumbprint: {certificate.Thumbprint}");
 			Console.WriteLine($"HasPrivateKey: {certificate.HasPrivateKey}");
 
-			// Don't return yet
+			// just logging here, the real lookup happens in the loop below
 		}
 		
 		foreach(X509Certificate2 certificate in certificates)
@@ -115,6 +116,7 @@ public static class HostCertificate
 			)
 		);
 		
+		// subject alternative names let the cert be valid for the machine name and every local ip
 		SubjectAlternativeNameBuilder san = new();
 		
 		san.AddDnsName(Environment.MachineName);
@@ -131,6 +133,7 @@ public static class HostCertificate
 		Console.WriteLine($"Created HasPrivateKey: {certificate.HasPrivateKey}");
 		// certificate.FriendlyName = CertificateName;
 		
+		// export and reload so the private key gets persisted to the windows store instead of just living in memory
 		byte[] pfxBytes = certificate.Export(X509ContentType.Pkcs12);
 		using X509Certificate2 finalCertificate = X509CertificateLoader.LoadPkcs12(pfxBytes, "", X509KeyStorageFlags.PersistKeySet);
 		Console.WriteLine($"Created certificate with persistent key: {finalCertificate.HasPrivateKey}");

@@ -8,6 +8,7 @@ public static class MessageReader
 		Stream stream,
 		CancellationToken cancellationToken = default)
 	{
+		// 8 byte header: magic (2), version (1), type (1), payload length (4), all big endian
 		byte[] header = new byte[ProtocolConstants.HeaderSize];
 		
 		await ReadExactlyAsync(stream, header, cancellationToken);
@@ -24,6 +25,7 @@ public static class MessageReader
 		MessageType type = (MessageType)header[3];
 		uint payloadLength = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4));
 		
+		// don't let a peer make us allocate a gigabyte because they said so
 		if(payloadLength > ProtocolConstants.MaxPayloadSize)
 			throw new InvalidDataException("Payload is too large.");
 		
@@ -44,6 +46,7 @@ public static class MessageReader
 	{
 		int totalRead = 0;
 		
+		// a single read can return fewer bytes than asked, so keep looping until we have the whole thing
 		while(totalRead < buffer.Length)
 		{
 			int bytesRead = await stream.ReadAsync(buffer[totalRead..], cancellationToken);

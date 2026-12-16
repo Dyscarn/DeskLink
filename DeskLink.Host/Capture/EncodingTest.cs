@@ -7,6 +7,7 @@ internal static class EncodingTest
 {
     private static readonly int[] Qualities = { 70, 85, 92 };
 
+    // quick benchmark: how big and how slow is jpeg at a few quality levels
     public static void Run()
     {
         using DxgiScreenCapture capture = new();
@@ -31,6 +32,7 @@ internal static class EncodingTest
                 JpegFrameEncoder enc = new(q);
                 enc.Encode(frame);
 
+                // encode a bunch of times so the stopwatch isn't dominated by startup noise
                 const int iterations = 20;
                 Stopwatch sw = Stopwatch.StartNew();
                 byte[] jpeg = Array.Empty<byte>();

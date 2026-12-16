@@ -13,6 +13,7 @@ public enum MessageType : byte
     Keyboard = 9,
     Disconnect = 10,
 	
+	// auth messages, these get used before anything else is allowed through
 	AuthChallenge = 11,
 	AuthResponse = 12,
 	AuthSuccess = 13,

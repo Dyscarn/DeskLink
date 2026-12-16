@@ -2,8 +2,12 @@ using System.Runtime.InteropServices;
 
 namespace DeskLink.Host.Interop;
 
+/// <summary>
+/// Holds the native Win32 functions used by the host.
+/// </summary>
 internal static partial class NativeMethods
 {
+    // -4 is the magic value for per-monitor v2 dpi awareness. don't ask
     private static readonly IntPtr PerMonitorAwareV2 = new(-4);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -17,6 +21,7 @@ internal static partial class NativeMethods
         
         int error = Marshal.GetLastWin32Error();
 
+        // error 5 means access denied, which usually just means it was already set. not worth complaining about
         if(error != 5)
             Console.WriteLine($"[warn] Could not enable per-monitor DPI awareness (Win32 {error})");
     }

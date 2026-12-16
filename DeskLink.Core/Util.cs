@@ -35,6 +35,7 @@ public class Util
 	
 	public static bool IsLinkLocalIpv4(IPAddress ip)
 	{
+		// 169.254.0.0/16, the "i couldn't get a dhcp lease" address
 		byte[] bytes = ip.GetAddressBytes();
 		return bytes[0] == 169 && bytes[1] == 254;
 	}

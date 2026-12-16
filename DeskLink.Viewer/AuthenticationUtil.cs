@@ -34,6 +34,7 @@ class AuthenticationUtil
 		return NormalizeFingerprint(GetDisplayableFingerprint(hash));
 	}
 
+	// strip everything that isn't a hex digit and uppercase it, so comparisons don't depend on formatting
 	private static string NormalizeFingerprint(string fingerprint)
 	{
 		return new string(
@@ -44,6 +45,7 @@ class AuthenticationUtil
 		);
 	}
 
+	// one file per host, named by the hash of the host string so weird hostnames don't break the filesystem
 	private static string GetPinFilePath(string host)
 	{
 		string directory = Path.Combine(

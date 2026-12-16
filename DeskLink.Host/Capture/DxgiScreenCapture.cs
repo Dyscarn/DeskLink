@@ -6,10 +6,18 @@ using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
+/// <summary>
+/// Captures the desktop using DXGI Desktop Duplication.
+/// </summary>
+/// <remarks>
+/// Each monitor owns a separate D3D11 device, duplication object and staging texture, which is a fair amount of state to keep alive. The duplication can be lost at any time, so captures are retried after it is rebuilt.
+/// </remarks>
 internal sealed class DxgiScreenCapture : IScreenCapture
 {
+    // dxgi hands us this when the duplication dies: resolution change, driver reset, a fullscreen app, whatever
     private const int ACCESS_LOST = unchecked((int)0x887A0026);
 
+    // try the newest feature level first and fall back, because some gpus are stuck in the past
     private static readonly FeatureLevel[] FeatureLevels =
     {
         FeatureLevel.Level_11_1, FeatureLevel.Level_11_0,
@@ -20,6 +28,9 @@ internal sealed class DxgiScreenCapture : IScreenCapture
     private readonly IDXGIFactory1? _factory;
     private readonly List<OutputSlot> _slots = new();
 
+    /// <summary>
+    /// Holds the capture state for a single monitor: its D3D11 device, duplication object and staging texture.
+    /// </summary>
     private sealed class OutputSlot : IDisposable
     {
         public required MonitorInfo Info;
@@ -52,6 +63,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         EnumerateOutputs();
     }
 
+    // walk every adapter and output, keep only the ones actually attached to the desktop
     private void EnumerateOutputs()
     {
         if(_factory is null) return;
@@ -102,6 +114,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         }
     }
 
+    // set up the d3d device and duplication lazily, no point doing it for monitors nobody looks at
     private static void EnsureReady(OutputSlot slot)
     {
         if(slot.Duplication is not null) return;
@@ -122,6 +135,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         slot.Context = context;
         slot.Duplication = slot.Output1.DuplicateOutput(device);
 
+        // rotated monitors are a whole separate headache, not touching that yet
         if(slot.Duplication.Description.Rotation != ModeRotation.Identity)
             throw new NotSupportedException($"Rotation {slot.Duplication.Description.Rotation} is not supported yet.");
 
@@ -140,6 +154,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         });
     }
 
+    // grab a frame, and if dxgi lost the duplication, rebuild it and try once more
     public CapturedFrame? CaptureAsync(int monitorIndex, int timeoutMs)
     {
         OutputSlot slot = _slots[monitorIndex];
@@ -162,6 +177,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         IDXGIOutputDuplication dup = slot.Duplication!;
         long deadline = Environment.TickCount64 + timeoutMs;
 
+        // keep asking until we get a fresh frame or the clock runs out
         while(true)
         {
             int remaining = (int)(deadline - Environment.TickCount64);
@@ -185,6 +201,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 
             try
             {
+                // no new frame since last time, hand back the old one so the viewer isn't staring at black
                 if(info.LastPresentTime == 0)
                 {
                     if(slot.LastFrame is not null)
@@ -200,6 +217,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
                 Texture2DDescription dd = desktop.Description;
                 Console.WriteLine($"[capture] {dd.Width}x{dd.Height} {dd.Format} lastPresent={info.LastPresentTime} accum={info.AccumulatedFrames} masked={info.ProtectedContentMaskedOut}");
 
+                // we only know how to deal with bgra, everything else is someone else's problem
                 if(dd.Format != Format.B8G8R8A8_UNorm)
                 {
                     Console.WriteLine($"[capture] unsupported desktop format {dd.Format} {dd.Width}x{dd.Height}");
@@ -223,6 +241,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
                     });
                 }
 
+                // the desktop texture lives on the gpu, so copy it into a staging texture we can actually read
                 slot.Context!.CopyResource(slot.Staging, desktop);
 
                 MappedSubresource map = slot.Context.Map(slot.Staging!, 0, MapMode.Read);
@@ -230,6 +249,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
                 {
                     int stride = (int)dd.Width * 4;
                     byte[] pixels = new byte[stride * (int)dd.Height];
+                    // copy row by row because the gpu pads each row and our buffer doesn't
                     for(int y = 0; y < (int)dd.Height; y++)
                         Marshal.Copy(IntPtr.Add(map.DataPointer, y * (int)map.RowPitch), pixels, y * stride, stride);
 
@@ -246,6 +266,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         }
     }
 
+    // tear everything down so the next capture rebuilds it from scratch
     private static void Recreate(OutputSlot slot)
     {
         slot.Duplication?.Dispose();

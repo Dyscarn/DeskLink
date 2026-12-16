@@ -12,6 +12,7 @@ using DeskLink.Host.Security;
 
 NativeMethods.EnablePerMonitorDpiAwareness();
 
+// little side modes for testing capture and encoding without the whole network dance
 if(args.Contains("--capture-test"))
 {
 	CaptureTest.Run();
@@ -28,13 +29,16 @@ Console.WriteLine("DeskLink Host");
 Console.WriteLine("=============");
 Console.WriteLine();
 
+// the pin is what proves the viewer is really talking to you and not some middleman
 string pin = PinGenerator.Generate();
 Console.WriteLine($"PIN: {pin}");
 Console.WriteLine();
 
+// reuse the stored cert so the fingerprint stays the same across runs
 X509Certificate2 certificate = HostCertificate.GetOrCreate();
 string fingerprint = HostCertificate.GetFingerprint(certificate);
 
+// pick a lan ip we can actually bind and listen on
 IPAddress lanAddress = AuthenticationUtil.SelectLanAddress();
 
 IPEndPoint ipEndPoint = new(lanAddress, ProtocolConstants.NET_PORT);
@@ -77,6 +81,7 @@ while(running) {
 		return;
 	}
 
+	// send a random challenge plus our cert hash, the viewer has to prove it knows the pin
 	byte[] challenge = RandomNumberGenerator.GetBytes(32);
 	byte[] certHash = SHA256.HashData(certificate.RawData);
 	
@@ -90,6 +95,7 @@ while(running) {
 	byte[] expectedResponse = AuthenticationUtil.ComputePinProof(pin, challenge, certHash);
 	bool authenticated = false;
 
+	// only 5 tries, with a delay, so brute forcing the pin isn't free
 	for(int attempt = 1; attempt <= 5; attempt++)
 	{
 		Message response = await MessageReader.ReadAsync(stream);
@@ -105,6 +111,7 @@ while(running) {
 			continue;
 		}
 		
+		// constant time compare so we don't leak the answer through timing
 		if(CryptographicOperations.FixedTimeEquals(response.Payload, expectedResponse))
 		{
 			authenticated = true;

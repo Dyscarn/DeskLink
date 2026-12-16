@@ -4,6 +4,7 @@ namespace DeskLink.Host.Capture;
 
 internal static class CaptureTest
 {
+    // list monitors and dump each one to a bmp so you can actually look at it
     public static void Run()
     {
         using DxgiScreenCapture capture = new();
