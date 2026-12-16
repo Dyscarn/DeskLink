@@ -1,3 +1,15 @@
 # DeskLink
 
 This repo includes a small Remote Desktop app prototype I'm making in C# as a final school project. This is not meant to be publicly used, and is only public so anyone can read and learn from this.
+
+## DISCLAIMER
+
+AI was used in this project as a learning tool, so there might be SOME weird snippets. I didn't know any .NET 10 before starting this project, and we have little time to learn how to make this and actually do it.
+
+They also heavily advised us to use it to learn for the same reason. I'm very early on in my internship and neither me nor my classmates know most of these things and we just don't have the time to sit and learn by ourselves.
+
+So, just don't take this project as an absolute measurement of my skill on C#, .NET and HTML.
+
+I don't support vibecoding nor heavily using AI to make a project's code. Not in Roblox games, not in the videogame industry in general, not anywhere, as it's prone to issues. Please don't assume I vibecode or heavily use AI for whatever I write in my other projects because it's not the case.
+
+Thanks for understanding.
