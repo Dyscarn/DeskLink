@@ -6,7 +6,7 @@ using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
-internal sealed class DxgiScreenCapture : IDisposable
+internal sealed class DxgiScreenCapture : IScreenCapture
 {
     private const int WAIT_TIMEOUT = unchecked((int)0x887A0027);
     private const int ACCESS_LOST = unchecked((int)0x887A0026);
@@ -102,7 +102,7 @@ internal sealed class DxgiScreenCapture : IDisposable
         }
     }
 
-    private void EnsureReady(OutputSlot slot)
+    private static void EnsureReady(OutputSlot slot)
     {
         if(slot.Duplication is not null) return;
 
@@ -140,7 +140,7 @@ internal sealed class DxgiScreenCapture : IDisposable
         });
     }
 
-    public CapturedFrame? Capture(int monitorIndex, int timeoutMs)
+    public CapturedFrame? CaptureAsync(int monitorIndex, int timeoutMs)
     {
         OutputSlot slot = _slots[monitorIndex];
 
@@ -158,6 +158,7 @@ internal sealed class DxgiScreenCapture : IDisposable
 
     private static CapturedFrame? CaptureOnce(OutputSlot slot, int monitorIndex, int timeoutMs)
     {
+        EnsureReady(slot);
         IDXGIOutputDuplication dup = slot.Duplication!;
 
         dup.AcquireNextFrame((uint)timeoutMs, out OutduplFrameInfo info, out IDXGIResource? resource);

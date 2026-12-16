@@ -1,5 +1,4 @@
 ﻿using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -7,7 +6,17 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using DeskLink.Core;
+using DeskLink.Host.Capture;
+using DeskLink.Host.Interop;
 using DeskLink.Host.Security;
+
+NativeMethods.EnablePerMonitorDpiAwareness();
+
+if(args.Contains("--capture-test"))
+{
+	CaptureTest.Run();
+	return;
+}
 
 Console.WriteLine("DeskLink Host");
 Console.WriteLine("=============");

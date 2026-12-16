@@ -17,7 +17,7 @@
 		- [x] Unify fingerprint format on both host and client
 		- [x] Filter IPs by valid ones inside the same LAN and those that are hosting
 - [ ] Phase 1 - Core Remote Desktop
-	- [ ] Capture with DXGI
+	- [x] Capture with DXGI
 	- [ ] Encoding with JPEG / H.264 (check)
 	- [ ] Send over the network
 	- [ ] Decode to a WriteableBitmap and display it with WPF
