@@ -18,6 +18,12 @@ if(args.Contains("--capture-test"))
 	return;
 }
 
+if (args.Contains("--encode-test"))
+{
+	EncodingTest.Run();
+	return;
+}
+
 Console.WriteLine("DeskLink Host");
 Console.WriteLine("=============");
 Console.WriteLine();
