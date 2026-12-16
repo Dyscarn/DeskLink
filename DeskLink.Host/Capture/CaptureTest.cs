@@ -15,7 +15,9 @@ internal static class CaptureTest
 
         for(int i = 0; i < capture.Monitors.Count; i++)
         {
-            CapturedFrame? frame = capture.CaptureAsync(i, 500);
+            CapturedFrame? frame = null;
+            for(int attempt = 0; attempt < 10 && frame is null; attempt++)
+                frame = capture.CaptureAsync(i, 1000);
             if(frame is null) { Console.WriteLine($"monitor {i}: no frame"); continue; }
 
             string path = $"capture-{i}.bmp";

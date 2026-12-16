@@ -8,7 +8,6 @@ using Vortice.DXGI;
 
 internal sealed class DxgiScreenCapture : IScreenCapture
 {
-    private const int WAIT_TIMEOUT = unchecked((int)0x887A0027);
     private const int ACCESS_LOST = unchecked((int)0x887A0026);
 
     private static readonly FeatureLevel[] FeatureLevels =
@@ -31,6 +30,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         public ID3D11DeviceContext? Context;
         public IDXGIOutputDuplication? Duplication;
         public ID3D11Texture2D? Staging;
+        public CapturedFrame? LastFrame;
 
         public void Dispose()
         {
@@ -147,59 +147,112 @@ internal sealed class DxgiScreenCapture : IScreenCapture
         try
         {
             EnsureReady(slot);
-            return CaptureOnce(slot, monitorIndex, timeoutMs);
+            return CaptureOnce(slot, monitorIndex, timeoutMs, true);
         }
         catch(SharpGen.Runtime.SharpGenException ex) when (ex.HResult == ACCESS_LOST)
         {
             Recreate(slot);
-            return CaptureOnce(slot, monitorIndex, timeoutMs);
+            return CaptureOnce(slot, monitorIndex, timeoutMs, true);
         }
     }
 
-    private static CapturedFrame? CaptureOnce(OutputSlot slot, int monitorIndex, int timeoutMs)
+    private static CapturedFrame? CaptureOnce(OutputSlot slot, int monitorIndex, int timeoutMs, bool retry)
     {
         EnsureReady(slot);
         IDXGIOutputDuplication dup = slot.Duplication!;
+        long deadline = Environment.TickCount64 + timeoutMs;
 
-        dup.AcquireNextFrame((uint)timeoutMs, out OutduplFrameInfo info, out IDXGIResource? resource);
-        
-        if(resource is null)
-            return null;
-
-        try
+        while(true)
         {
-            using ID3D11Texture2D desktop = resource.QueryInterface<ID3D11Texture2D>();
+            int remaining = (int)(deadline - Environment.TickCount64);
+            if(remaining < 0) remaining = 0;
 
-            slot.Context!.CopyResource(slot.Staging, desktop);
-            
-            MappedSubresource map = slot.Context.Map(slot.Staging!, 0, MapMode.Read);
+            SharpGen.Runtime.Result result = dup.AcquireNextFrame((uint)remaining, out OutduplFrameInfo info, out IDXGIResource? resource);
+
+            if(result == Vortice.DXGI.ResultCode.WaitTimeout)
+                return null;
+
+            if(result == Vortice.DXGI.ResultCode.AccessLost)
+            {
+                if(!retry) return null;
+                Recreate(slot);
+                return CaptureOnce(slot, monitorIndex, timeoutMs, false);
+            }
+
+            result.CheckError();
+            if(resource is null)
+                return null;
+
             try
             {
-                int stride = slot.Info.Width * 4;
-                byte[] pixels = new byte[stride * slot.Info.Height];
+                if(info.LastPresentTime == 0)
+                {
+                    if(slot.LastFrame is not null)
+                        return slot.LastFrame;
 
-                for(int y = 0; y < slot.Info.Height; y++)
-                    Marshal.Copy(IntPtr.Add(map.DataPointer, y * (int)map.RowPitch), pixels, y * stride, stride);
+                    if(Environment.TickCount64 >= deadline)
+                        return null;
 
-                return new CapturedFrame(slot.Info.Width, slot.Info.Height, stride, pixels, monitorIndex);
+                    continue;
+                }
+
+                using ID3D11Texture2D desktop = resource.QueryInterface<ID3D11Texture2D>();
+                Texture2DDescription dd = desktop.Description;
+                Console.WriteLine($"[capture] {dd.Width}x{dd.Height} {dd.Format} lastPresent={info.LastPresentTime} accum={info.AccumulatedFrames} masked={info.ProtectedContentMaskedOut}");
+
+                if(dd.Format != Format.B8G8R8A8_UNorm)
+                {
+                    Console.WriteLine($"[capture] unsupported desktop format {dd.Format} {dd.Width}x{dd.Height}");
+                    return null;
+                }
+
+                if(slot.Staging is null ||
+                slot.Staging.Description.Width  != dd.Width ||
+                slot.Staging.Description.Height != dd.Height ||
+                slot.Staging.Description.Format != dd.Format)
+                {
+                    slot.Staging?.Dispose();
+                    slot.Staging = slot.Device!.CreateTexture2D(new Texture2DDescription
+                    {
+                        Width = dd.Width, Height = dd.Height,
+                        MipLevels = 1, ArraySize = 1, Format = dd.Format,
+                        SampleDescription = { Count = 1, Quality = 0 },
+                        Usage = ResourceUsage.Staging, BindFlags = BindFlags.None,
+                        CPUAccessFlags = CpuAccessFlags.Read,
+                        MiscFlags = ResourceOptionFlags.None,
+                    });
+                }
+
+                slot.Context!.CopyResource(slot.Staging, desktop);
+
+                MappedSubresource map = slot.Context.Map(slot.Staging!, 0, MapMode.Read);
+                try
+                {
+                    int stride = (int)dd.Width * 4;
+                    byte[] pixels = new byte[stride * (int)dd.Height];
+                    for(int y = 0; y < (int)dd.Height; y++)
+                        Marshal.Copy(IntPtr.Add(map.DataPointer, y * (int)map.RowPitch), pixels, y * stride, stride);
+
+                    CapturedFrame frame = new((int)dd.Width, (int)dd.Height, stride, pixels, monitorIndex);
+                    slot.LastFrame = frame;
+                    return frame;
+                }
+                finally { slot.Context.Unmap(slot.Staging!, 0); }
             }
             finally
             {
-                slot.Context.Unmap(slot.Staging!, 0);
+                dup.ReleaseFrame();
             }
-        }
-        finally
-        {
-            dup.ReleaseFrame();
         }
     }
 
-    private void Recreate(OutputSlot slot)
+    private static void Recreate(OutputSlot slot)
     {
         slot.Duplication?.Dispose();
         slot.Duplication = null;
         slot.Staging?.Dispose();
         slot.Staging = null;
+        slot.LastFrame = null;
         slot.Context?.Dispose();
         slot.Context = null;
         slot.Device?.Dispose();
