@@ -18,9 +18,7 @@
 		- [x] Filter IPs by valid ones inside the same LAN and those that are hosting
 - [ ] Phase 1 - Core Remote Desktop
 	- [x] Capture with DXGI
-	- [ ] Encoding
-		- [x] JPEG
-		- [ ] H.264 (check)
+	- [x] Encoding with JPEG
 	- [x] Send over the network
 	- [x] Convert DeskLink.Viewer to ASP.NET
 	- [x] Decode to a WriteableBitmap and display it with ASP.NET
@@ -35,4 +33,5 @@
 	- [ ] Reconnection handling
 	- [ ] Session start/end lifecycle
 	- [ ] Frame pacing & bandwidth adaptation
+	- [ ] H.264 codec behind switch
 	- [ ] Logging / diagnostics
