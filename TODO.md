@@ -27,6 +27,8 @@
 	- [x] Multi-monitor support
 - [ ] Phase 2 - Architecture
 	- [ ] Basic UI with ASP.NET
+		- [ ] Host
+		- [x] Viewer
 	- [ ] Input injection
 - [ ] Phase 3 - Polish
 	- [ ] Elaborate UI
