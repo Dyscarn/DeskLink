@@ -115,7 +115,7 @@ internal static class ViewerSession
 		using JpegFrameEncoder encoder = new(80);
 
 		MonitorInfo monitor = capture.Monitors[0];
-		int protocolCap = (int)ProtocolConstants.MaxPayloadSize - ProtocolConstants.FramePrefixSize;
+		int protocolCap = (int)ProtocolConstants.MAX_PAYLOAD_SIZE - ProtocolConstants.FramePrefixSize;
 		long rawBound = (long)monitor.Width * monitor.Height * 4 + 65536;
 
 		byte[] encodedBuffer = new byte[(int)Math.Min(rawBound, protocolCap)];

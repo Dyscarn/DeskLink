@@ -14,17 +14,17 @@ public static class MessageWriter
 		CancellationToken cancellationToken = default)
 	{
 		// if the payload is bigger than the max allowed, don't even try
-		if (payload.Length > ProtocolConstants.MaxPayloadSize)
+		if (payload.Length > ProtocolConstants.MAX_PAYLOAD_SIZE)
 			throw new InvalidOperationException("Payload is too large.");
 
-		int totalLength = ProtocolConstants.HeaderSize + payload.Length;
+		int totalLength = ProtocolConstants.HEADER_SIZE + payload.Length;
 		byte[] buffer = ArrayPool<byte>.Shared.Rent(totalLength);
 
 		try
 		{
 			Span<byte> span = buffer.AsSpan(0, totalLength);
-			WriteHeader(span[..ProtocolConstants.HeaderSize], type, (uint)payload.Length);
-			payload.Span.CopyTo(span[ProtocolConstants.HeaderSize..]);
+			WriteHeader(span[..ProtocolConstants.HEADER_SIZE], type, (uint)payload.Length);
+			payload.Span.CopyTo(span[ProtocolConstants.HEADER_SIZE..]);
 
 			await stream.WriteAsync(buffer.AsMemory(0, totalLength), cancellationToken);
 		}
@@ -36,8 +36,8 @@ public static class MessageWriter
 
 	private static void WriteHeader(Span<byte> header, MessageType type, uint payloadLength)
 	{
-		BinaryPrimitives.WriteUInt16BigEndian(header[0..2], ProtocolConstants.Magic);
-		header[2] = ProtocolConstants.Version;
+		BinaryPrimitives.WriteUInt16BigEndian(header[0..2], ProtocolConstants.MAGIC);
+		header[2] = ProtocolConstants.VERSION;
 		header[3] = (byte)type;
 		BinaryPrimitives.WriteUInt32BigEndian(header[4..8], payloadLength);
 	}

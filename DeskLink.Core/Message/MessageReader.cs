@@ -9,24 +9,24 @@ public static class MessageReader
 		CancellationToken cancellationToken = default)
 	{
 		// 8 byte header: magic (2), version (1), type (1), payload length (4), all big endian
-		byte[] header = new byte[ProtocolConstants.HeaderSize];
+		byte[] header = new byte[ProtocolConstants.HEADER_SIZE];
 
 		await ReadExactlyAsync(stream, header, cancellationToken);
 
 		ushort magic = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(0, 2));
 
-		if (magic != ProtocolConstants.Magic)
+		if (magic != ProtocolConstants.MAGIC)
 			throw new InvalidDataException("Invalid protocol magic.");
 
 		byte version = header[2];
-		if (version != ProtocolConstants.Version)
+		if (version != ProtocolConstants.VERSION)
 			throw new InvalidDataException($"Unsupported protocol version: {version}");
 
 		MessageType type = (MessageType)header[3];
 		uint payloadLength = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4));
 
 		// don't let a peer make us allocate a gigabyte because they said so
-		if (payloadLength > ProtocolConstants.MaxPayloadSize)
+		if (payloadLength > ProtocolConstants.MAX_PAYLOAD_SIZE)
 			throw new InvalidDataException("Payload is too large.");
 
 		byte[] payload = new byte[payloadLength];
