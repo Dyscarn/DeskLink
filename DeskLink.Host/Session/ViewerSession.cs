@@ -18,7 +18,8 @@ internal static class ViewerSession
         string pin,
         CancellationToken ct)
     {
-        using TcpClient client = await listener.AcceptTcpClientAsync();
+        using TcpClient client = await listener.AcceptTcpClientAsync(ct);
+        client.NoDelay = true;
         Console.WriteLine("Viewer conectado!");
         await using NetworkStream networkStream = client.GetStream();
         await using SslStream stream = new(networkStream);

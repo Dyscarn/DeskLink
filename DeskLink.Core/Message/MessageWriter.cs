@@ -24,7 +24,7 @@ public static class MessageWriter
 			WriteHeader(span[..ProtocolConstants.HeaderSize], type, (uint)payload.Length);
 			payload.Span.CopyTo(span[ProtocolConstants.HeaderSize..]);
 
-			await stream.WriteAsync(span.ToArray(), cancellationToken);
+			await stream.WriteAsync(buffer.AsMemory(0, totalLength), cancellationToken);
 		}
 		finally
 		{

@@ -65,9 +65,11 @@ while(!cts.IsCancellationRequested)
 	{
 		await ViewerSession.RunAsync(listener, certificate, pin, cts.Token);
 	}
-	catch(Exception ex) when (ex is AuthenticationException or IOException or EndOfStreamException)
+	catch(Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
 	{
 		Console.WriteLine($"Viewer disconnected: {ex.Message}");
+		if(ex is OperationCanceledException)
+			break;
 	}
 }
 
