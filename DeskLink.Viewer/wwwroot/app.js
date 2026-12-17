@@ -6,6 +6,7 @@ const placeholder = document.getElementById("placeholder");
 
 let ws;
 let received = 0;
+let rendered = 0;
 let dropped = 0;
 let bytes = 0;
 let lastReport = performance.now();
@@ -43,7 +44,7 @@ function connect() {
 	};
 
 	ws.onmessage = async (event) => {
-		frames++;
+		received++;
 		bytes += event.data.byteLength;
 		updateStats();
 
