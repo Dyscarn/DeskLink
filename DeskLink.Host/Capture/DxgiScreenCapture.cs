@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using SharpGen.Runtime;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+using Vortice.Mathematics;
 
 namespace DeskLink.Host.Capture;
 
@@ -43,6 +45,11 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 		public IDXGIOutputDuplication? Duplication;
 		public ID3D11Texture2D? Staging;
 		public CapturedFrame? LastFrame;
+		public byte[]? CursorPixels;
+		public OutduplPointerShapeInfo CursorShape;
+		public bool HasCursorShape;
+		public int CursorX, CursorY;
+		public bool CursorVisible;
 
 		public void Dispose()
 		{
@@ -202,11 +209,40 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 
 			try
 			{
+				bool pointerChanged = false;
+				
+				if(info.PointerShapeBufferSize > 0)
+				{
+					CapturePointerShape(dup, info.PointerShapeBufferSize, slot);
+					pointerChanged = true;
+				}
+				
+				if(info.LastMouseUpdateTime != 0)
+				{
+					Int2 pos = info.PointerPosition.Position;
+					int x = pos.X, y = pos.Y;
+					bool visible = info.PointerPosition.Visible;
+					
+					if(slot.CursorX != x || slot.CursorY != y || slot.CursorVisible != visible)
+					{
+						slot.CursorX = x;
+						slot.CursorY = y;
+						slot.CursorVisible = visible;
+						pointerChanged = true;
+					}
+				}
+				
 				// no new frame since last time, hand back the old one so the viewer isn't staring at black
 				if (info.LastPresentTime == 0)
 				{
 					if (slot.LastFrame is not null)
-						return slot.LastFrame;
+					{
+						if(pointerChanged)
+						{
+							slot.LastFrame = slot.LastFrame with { Cursor = BuildCursor(slot) };
+							return slot.LastFrame;
+						}
+					}
 
 					if (Environment.TickCount64 >= deadline)
 						return null;
@@ -258,7 +294,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 					for (int y = 0; y < (int)dd.Height; y++)
 						Marshal.Copy(IntPtr.Add(map.DataPointer, y * (int)map.RowPitch), pixels, y * stride, stride);
 
-					CapturedFrame frame = new((int)dd.Width, (int)dd.Height, stride, pixels, monitorIndex);
+					CapturedFrame frame = new((int)dd.Width, (int)dd.Height, stride, pixels, monitorIndex, BuildCursor(slot));
 					slot.LastFrame = frame;
 					return frame;
 				}
@@ -267,6 +303,75 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			finally
 			{
 				dup.ReleaseFrame();
+			}
+		}
+	}
+	
+	private static CursorOverlay? BuildCursor(OutputSlot slot)
+	{
+		if(!slot.HasCursorShape || slot.CursorPixels is null)
+			return null;
+		
+		int width = (int)slot.CursorShape.Width;
+		int height = (int)slot.CursorShape.Height;
+		int pitch = (int)slot.CursorShape.Pitch;
+		
+		if(width <= 0 || height <= 0 || pitch <= 0 || slot.CursorPixels.Length == 0)
+			return null;
+		
+		CursorShapeType? shapeType = slot.CursorShape.Type switch
+		{
+			(uint)PointerShapeType.Color => CursorShapeType.Color,
+			(uint)PointerShapeType.MaskedColor => CursorShapeType.MaskedColor,
+			(uint)PointerShapeType.Monochrome => CursorShapeType.Monochrome,
+			_ => null,
+		};
+		
+		if(shapeType is null)
+			return null;
+		
+		return new CursorOverlay(
+			slot.CursorX,
+			slot.CursorY,
+			slot.CursorVisible,
+			width,
+			height,
+			pitch,
+			shapeType.Value,
+			slot.CursorPixels
+		);
+	}
+	
+	private static void CapturePointerShape(IDXGIOutputDuplication dup, uint bufferSize, OutputSlot slot)
+	{
+		uint size = bufferSize;
+
+		while (true)
+		{
+			IntPtr buffer = Marshal.AllocHGlobal((int)size);
+			try
+			{
+				Result result = dup.GetFramePointerShape(size, buffer, out uint required, out OutduplPointerShapeInfo shapeInfo);
+				
+				if(result == Vortice.DXGI.ResultCode.MoreData)
+				{
+					size = required;
+					continue;
+				}
+				
+				result.CheckError();
+				
+				byte[] pixels = new byte[required];
+				Marshal.Copy(buffer, pixels, 0, (int)required);
+				
+				slot.CursorPixels = pixels;
+				slot.CursorShape = shapeInfo;
+				slot.HasCursorShape = true;
+				return;
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(buffer);
 			}
 		}
 	}
