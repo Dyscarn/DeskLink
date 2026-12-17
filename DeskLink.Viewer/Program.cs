@@ -62,11 +62,11 @@ await using SslStream stream = new(
 				return false;
 
 			string actualFingerprint = AuthenticationUtil.GetCertificateFingerprint(certificate2);
+			pendingFingerprint = actualFingerprint;
 
 			if (isFirstConnection)
 			{
 				// trust on first use, we remember the fingerprint after the user confirms it
-				pendingFingerprint = actualFingerprint;
 				return true;
 			}
 
@@ -97,34 +97,37 @@ catch (AuthenticationException)
 	return;
 }
 
-Util.WriteLines([
-	"Due to security reasons, as this is the first connection to this host,",
-	"you must confirm that the fingerprint sent to you is the same as displayed",
-	"in the host to check if an attacker is intercepting this signal.",
-	"",
-	"If you don't know what to do here, ask IT or read the usage manual.",
-	"",
-	$"Fingerprint: {pendingFingerprint}"
-]);
-string? fingerprintConfirmation = null;
-do
+if(isFirstConnection)
 {
-	Console.WriteLine("Does this match the fingerprint on the host? (y/n): ");
-	string? confirmation = Console.ReadLine();
-	if (confirmation == null || (confirmation.ToLower() != "y" && confirmation.ToLower() != "n"))
+	Util.WriteLines([
+		"Due to security reasons, as this is the first connection to this host,",
+		"you must confirm that the fingerprint sent to you is the same as displayed",
+		"in the host to check if an attacker is intercepting this signal.",
+		"",
+		"If you don't know what to do here, ask IT or read the usage manual.",
+		"",
+		$"Fingerprint: {pendingFingerprint}"
+	]);
+	bool confirmed = false;
+	do
 	{
-		Console.WriteLine("Invalid answer.");
-		continue;
-	}
-	if (confirmation.ToLower() == "n")
-	{
-		Console.WriteLine("Invalid fingerprint, stopping program.");
+		Console.WriteLine("Does this match the fingerprint on the host? (y/n): ");
+		string? confirmation = Console.ReadLine();
+		if (confirmation == null || (confirmation.ToLower() != "y" && confirmation.ToLower() != "n"))
+		{
+			Console.WriteLine("Invalid answer.");
+			continue;
+		}
+		if (confirmation.ToLower() == "n")
+		{
+			Console.WriteLine("Invalid fingerprint, stopping program.");
 
-		return;
+			return;
+		}
+		confirmed = true;
 	}
-	fingerprintConfirmation = confirmation;
+	while (!confirmed);
 }
-while (fingerprintConfirmation == null);
 
 Message challengeMsg = await MessageReader.ReadAsync(stream);
 if (challengeMsg.Header.Type != MessageType.AuthChallenge)
@@ -188,10 +191,10 @@ switch (result.Header.Type)
 }
 
 int frameCount = 0;
-int index = 0;
+// int index = 0;
 long bytesSinceReport = 0;
 long lastReport = Environment.TickCount64;
-long lastSave = 0;
+// long lastSave = 0;
 
 try
 {
@@ -239,12 +242,12 @@ try
 		
 		long now = Environment.TickCount64;
 		
-		if(lastSave == 0 || now - lastSave >= 1000)
-		{
-			index++;
-			File.WriteAllBytes($"latest{index}.jpg", jpeg);
-			lastSave = now;
-		}
+		// if(lastSave == 0 || now - lastSave >= 1000)
+		// {
+		// 	index++;
+		// 	File.WriteAllBytes($"latest{index}.jpg", jpeg);
+		// 	lastSave = now;
+		// }
 		
 		if(now - lastReport >= 1000)
 		{

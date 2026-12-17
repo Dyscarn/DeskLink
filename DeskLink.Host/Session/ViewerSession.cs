@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -7,6 +8,7 @@ using System.Text;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
 using DeskLink.Host.Capture;
+using SharpGen.Runtime;
 using SkiaSharp;
 
 namespace DeskLink.Host.Session;
@@ -116,21 +118,45 @@ internal static class ViewerSession
 		using JpegFrameEncoder encoder = new(80);
 
 		CapturedFrame? lastSent = null;
+		
+		Stopwatch sw = Stopwatch.StartNew();
+		long lastStats = Environment.TickCount64;
+		int sent = 0, skipped = 0;
+		long captureMs = 0, encodeMs = 0, writeMs = 0;
 
 		while (!ct.IsCancellationRequested)
 		{
+			long t0 = sw.ElapsedMilliseconds;
 			CapturedFrame? frame = capture.CaptureAsync(0, 1000);
-
-			if (frame is null || ReferenceEquals(frame, lastSent))
+			long t1 = sw.ElapsedMilliseconds;
+			
+			if(frame is null || ReferenceEquals(frame, lastSent))
 			{
+				skipped++;
 				await Task.Delay(15, ct);
 				continue;
 			}
-
+			
 			using SKData data = encoder.Encode(frame);
+			long t2 = sw.ElapsedMilliseconds;
+			
 			await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), ct);
-
+			long t3 = sw.ElapsedMilliseconds;
+			
+			captureMs += t1 - t0;
+			encodeMs += t2 - t1;
+			writeMs += t3 - t2;
+			sent++;
 			lastSent = frame;
+			
+			long now = Environment.TickCount64;
+			if(now - lastStats >= 1000)
+			{
+				Console.WriteLine($"sent {sent} skipped {skipped} | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
+				sent = skipped = 0;
+				captureMs = encodeMs = writeMs = 0;
+				lastStats = now;
+			}
 		}
 	}
 }
