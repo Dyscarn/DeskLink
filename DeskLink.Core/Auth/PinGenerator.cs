@@ -1,6 +1,6 @@
-namespace DeskLink.Core;
-
 using System.Security.Cryptography;
+
+namespace DeskLink.Core;
 
 public static class PinGenerator
 {

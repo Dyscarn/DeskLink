@@ -1,6 +1,6 @@
-namespace DeskLink.Core;
-
 using System.Buffers.Binary;
+
+namespace DeskLink.Core;
 
 public static class MessageWriter
 {

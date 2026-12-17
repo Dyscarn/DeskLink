@@ -1,10 +1,11 @@
-namespace DeskLink.Host.Capture;
-
 using System.Runtime.InteropServices;
+using DeskLink.Core;
 using DeskLink.Core.Capture;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+
+namespace DeskLink.Host.Capture;
 
 /// <summary>
 /// Captures the desktop using DXGI Desktop Duplication.
@@ -215,7 +216,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 
                 using ID3D11Texture2D desktop = resource.QueryInterface<ID3D11Texture2D>();
                 Texture2DDescription dd = desktop.Description;
-                Console.WriteLine($"[capture] {dd.Width}x{dd.Height} {dd.Format} lastPresent={info.LastPresentTime} accum={info.AccumulatedFrames} masked={info.ProtectedContentMaskedOut}");
+                Util.WriteLineVerbose($"[capture] {dd.Width}x{dd.Height} {dd.Format} lastPresent={info.LastPresentTime} accum={info.AccumulatedFrames} masked={info.ProtectedContentMaskedOut}");
 
                 // we only know how to deal with bgra, everything else is someone else's problem
                 if(dd.Format != Format.B8G8R8A8_UNorm)

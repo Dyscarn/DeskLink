@@ -22,12 +22,12 @@
 		- [x] JPEG
 		- [ ] H.264 (check)
 	- [ ] Send over the network
+	- [ ] Convert DeskLink.Viewer to WPF
 	- [ ] Decode to a WriteableBitmap and display it with WPF
 	- [ ] Handling backing up queue (adaptive FPS)
 	- [ ] Cursor capture
 	- [ ] Multi-monitor support
 - [ ] Phase 2 - Architecture
-	- [ ] Convert DeskLink.Viewer to WPF
 	- [ ] Basic UI
 	- [ ] Blazor launching Viewer for screen sharing
 	- [ ] Input injection

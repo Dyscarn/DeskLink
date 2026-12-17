@@ -6,20 +6,24 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using DeskLink.Core;
+using DeskLink.Host;
 using DeskLink.Host.Capture;
 using DeskLink.Host.Interop;
 using DeskLink.Host.Security;
 
 NativeMethods.EnablePerMonitorDpiAwareness();
 
+CoreOptions.init(args);
+HostOptions.init(args);
+
 // little side modes for testing capture and encoding without the whole network dance
-if(args.Contains("--capture-test"))
+if(HostOptions.CaptureTest)
 {
 	CaptureTest.Run();
 	return;
 }
 
-if (args.Contains("--encode-test"))
+if (HostOptions.EncodeTest)
 {
 	EncodingTest.Run();
 	return;
