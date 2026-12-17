@@ -3,6 +3,7 @@ const ctx = canvas.getContext("2d");
 const statusEl = document.getElementById("status");
 const statsEl = document.getElementById("stats");
 const placeholder = document.getElementById("placeholder");
+const monitorEl = document.getElementById("monitor");
 
 let ws;
 let received = 0;
@@ -30,8 +31,36 @@ function updateStats() {
 	lastReport = now;
 }
 
+function handleControlMessage(text) {
+	let msg;
+	try {
+		msg = JSON.parse(text);
+	} catch {
+		return;
+	}
+
+	if (msg.type !== "monitors") return;
+
+	const monitors = Array.isArray(msg.monitors) ? msg.monitors : [];
+	monitorEl.innerHTML = "";
+
+	for (const monitor of monitors) {
+		const option = document.createElement("option");
+		option.value = monitor.index;
+		option.textContent =
+			`Monitor ${monitor.index + 1} · ${monitor.width}×${monitor.height}` +
+			(monitor.isPrimary ? " · primary" : "");
+		monitorEl.appendChild(option);
+	}
+
+	const selected = msg.selected ?? monitors[0]?.index ?? 0;
+	monitorEl.value = String(selected);
+	monitorEl.disabled = monitors.length === 0;
+}
+
 function connect() {
 	setStatus("Connecting...");
+	monitorEl.disabled = true;
 
 	ws = new WebSocket(`ws://${location.host}/ws`);
 	ws.binaryType = "arraybuffer";
@@ -40,10 +69,16 @@ function connect() {
 
 	ws.onclose = () => {
 		setStatus("Disconnected — retrying...", "err");
+		monitorEl.disabled = true;
 		setTimeout(connect, 1500);
 	};
 
 	ws.onmessage = async (event) => {
+		if (typeof event.data === "string") {
+			handleControlMessage(event.data);
+			return;
+		}
+
 		received++;
 		bytes += event.data.byteLength;
 		updateStats();
@@ -78,5 +113,10 @@ function connect() {
 		}
 	};
 }
+
+monitorEl.addEventListener("change", () => {
+	if (ws?.readyState !== WebSocket.OPEN) return;
+	ws.send(JSON.stringify({ type: "select", monitor: Number(monitorEl.value) }));
+});
 
 connect();

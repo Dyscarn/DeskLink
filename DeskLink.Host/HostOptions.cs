@@ -6,6 +6,7 @@ public sealed record HostOptions
 	public static bool EncodeTest { get; private set; }
 	public static string? BindAddress { get; private set; }
 	public static int TargetFps { get; private set; } = 30;
+	public static int MonitorIndex { get; private set; }
 
 	public static void init(string[] args)
 	{
@@ -23,6 +24,12 @@ public sealed record HostOptions
 			if(args[i] == "--fps" && i + 1 < args.Length && int.TryParse(args[++i], out int fps))
 			{
 				TargetFps = Math.Clamp(fps, 5, 60);
+				continue;
+			}
+			
+			if(args[i] == "--monitor" && i + 1 < args.Length && int.TryParse(args[++i], out int monitor))
+			{
+				MonitorIndex = Math.Max(0, monitor);
 				continue;
 			}
 		}

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -108,15 +109,125 @@ internal static class ViewerSession
 
 		await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."), ct);
 
-		await SendFramesAsync(stream, ct);
-	}
-
-	private static async Task SendFramesAsync(SslStream stream, CancellationToken ct)
-	{
 		using DxgiScreenCapture capture = new();
 		using JpegFrameEncoder encoder = new(80);
+		
+		if(capture.Monitors.Count == 0)
+		{
+			Console.WriteLine("No monitors available to capture.");
+			return;
+		}
+		
+		int selectedMonitor = HostOptions.MonitorIndex;
+		if(selectedMonitor < 0 || selectedMonitor >= capture.Monitors.Count)
+		{
+			Console.WriteLine($"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
+			selectedMonitor = 0;
+		}
+		
+		await MessageWriter.WriteAsync(
+			stream,
+			MessageType.ScreenInfo,
+			MonitorInfoCodec.Serialize(capture.Monitors, selectedMonitor),
+			ct
+		);
+		
+		using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		
+		Task controlTask = ReadControlAsync(
+			stream,
+			capture,
+			index => Volatile.Write(ref selectedMonitor, index),
+			sessionCts
+		);
 
+		try
+		{
+			await SendFramesAsync(
+				stream,
+				capture,
+				encoder,
+				() => Volatile.Read(ref selectedMonitor),
+				sessionCts.Token
+			);
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested) {  }
+		finally
+		{
+			sessionCts.Cancel();
+
+			try
+			{
+				await controlTask;
+			}
+			catch (OperationCanceledException) {  }
+		}
+	}
+	
+	private static async Task ReadControlAsync(
+		SslStream stream,
+		DxgiScreenCapture capture,
+		Action<int> selectMonitor,
+		CancellationTokenSource sessionCts)
+	{
+		CancellationToken ct = sessionCts.Token;
+
+		try
+		{
+			while (!ct.IsCancellationRequested)
+			{
+				Message message = await MessageReader.ReadAsync(stream, ct);
+				
+				if(message.Header.Type == MessageType.Disconnect)
+				{
+					Console.WriteLine("Viewer ended the session.");
+					sessionCts.Cancel();
+					return;
+				}
+				
+				if(message.Header.Type != MessageType.SelectMonitor)
+				{
+					Util.WriteLineVerbose($"Ignoring unexpected control message {message.Header.Type}.");
+					continue;
+				}
+				
+				int index = BinaryPrimitives.ReadUInt16BigEndian(message.Payload);
+				
+				if(index >= capture.Monitors.Count)
+				{
+					Console.WriteLine($"[warn] Viewer selected unknown monitor {index}.");
+					continue;
+				}
+				
+				Console.WriteLine($"Viewer selected monitor {index}.");
+				selectMonitor(index);
+			}
+		}
+		catch (OperationCanceledException) {  }
+		catch (EndOfStreamException)
+		{
+			sessionCts.Cancel();
+		}
+		catch (IOException)
+		{
+			sessionCts.Cancel();
+		}
+		catch(InvalidDataException ex)
+		{
+			Console.WriteLine($"Protocol error: {ex.Message}");
+			sessionCts.Cancel();
+		}
+	}
+
+	private static async Task SendFramesAsync(
+		SslStream stream,
+		DxgiScreenCapture capture,
+		JpegFrameEncoder encoder,
+		Func<int> getMonitor,
+		CancellationToken ct)
+	{
 		CapturedFrame? lastSent = null;
+		int activeMonitor = -1;
 		
 		Stopwatch sw = Stopwatch.StartNew();
 		long lastStats = Environment.TickCount64;
@@ -130,9 +241,23 @@ internal static class ViewerSession
 
 		while (!ct.IsCancellationRequested)
 		{
+			int monitor = getMonitor();
+			
+			if(monitor != activeMonitor)
+			{
+				if(activeMonitor != -1)
+				{
+					Console.WriteLine($"Switching capture to monitor {monitor}.");
+					capture.ResetMonitor(monitor);
+				}
+				
+				activeMonitor = monitor;
+				lastSent = null;
+			}
+			
 			long frameStart = Stopwatch.GetTimestamp();
 			long t0 = sw.ElapsedMilliseconds;
-			CapturedFrame? frame = capture.CaptureAsync(0, 1000);
+			CapturedFrame? frame = capture.CaptureAsync(monitor, 1000);
 			long t1 = sw.ElapsedMilliseconds;
 			
 			if(frame is null || ReferenceEquals(frame, lastSent))
@@ -176,7 +301,7 @@ internal static class ViewerSession
 						targetFps = Math.Min(maxFps, targetFps + 1);
 				}
 				
-				Console.WriteLine($"sent {sent} skipped {skipped} | target {targetFps:0} fps | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
+				Console.WriteLine($"sent {sent} skipped {skipped} | monitor {activeMonitor} | target {targetFps:0} fps | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
 				
 				sent = skipped = 0;
 				captureMs = encodeMs = writeMs = 0;

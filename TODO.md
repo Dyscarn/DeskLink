@@ -26,7 +26,7 @@
 	- [x] Decode to a WriteableBitmap and display it with ASP.NET
 	- [x] Handling backing up queue (adaptive FPS)
 	- [x] Cursor capture
-	- [ ] Multi-monitor support
+	- [x] Multi-monitor support
 - [ ] Phase 2 - Architecture
 	- [ ] Basic UI with ASP.NET
 	- [ ] Input injection

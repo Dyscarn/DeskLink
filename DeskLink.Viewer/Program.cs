@@ -1,11 +1,15 @@
-﻿using System.Diagnostics;
+﻿using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
 using DeskLink.Core;
+using DeskLink.Core.Capture;
 using DeskLink.Viewer;
 
 string? Host = null;
@@ -191,6 +195,33 @@ switch (result.Header.Type)
 		return;
 }
 
+Message screenInfo = await MessageReader.ReadAsync(stream);
+
+if(screenInfo.Header.Type != MessageType.ScreenInfo)
+{
+	Console.WriteLine($"Expected ScreenInfo, got {screenInfo.Header.Type}.");
+	return;
+}
+
+MonitorList monitorList = MonitorInfoCodec.Deserialize(screenInfo.Payload);
+IReadOnlyList<MonitorInfo> monitors = monitorList.Monitors;
+
+if(monitors.Count == 0)
+{
+	Console.WriteLine("Host reported no monitors.");
+	return;
+}
+
+int initialSelected = monitors.Any(m => m.Index == monitorList.SelectedMonitor) ? monitorList.SelectedMonitor : monitors[0].Index;
+
+Console.WriteLine($"Host has {monitors.Count} monitor(s):");
+foreach(MonitorInfo monitor in monitors)
+	Console.WriteLine($"  [{monitor.Index}] {monitor.DeviceName} {monitor.Width}x{monitor.Height} at {monitor.X},{monitor.Y}{(monitor.IsPrimary ? " (primary)" : "")}");
+
+Console.WriteLine($"Selected monitor: {initialSelected}");
+
+ViewerState state = new(monitors, initialSelected);
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
@@ -200,6 +231,11 @@ app.UseStaticFiles();
 app.UseWebSockets();
 
 FrameHub hub = new();
+SemaphoreSlim writeLock = new(1, 1);
+JsonSerializerOptions jsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+using CancellationTokenSource cts = new();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 app.Map("/ws", async context =>
 {
@@ -208,19 +244,45 @@ app.Map("/ws", async context =>
 		context.Response.StatusCode = StatusCodes.Status400BadRequest;
 		return;
 	}
-	
+
 	using WebSocket ws = await context.WebSockets.AcceptWebSocketAsync();
+	using CancellationTokenSource wsCts =
+		CancellationTokenSource.CreateLinkedTokenSource(cts.Token, context.RequestAborted);
+
 	try
 	{
-		await foreach(byte[] jpeg in hub.Reader.ReadAllAsync(context.RequestAborted))
-			await ws.SendAsync(jpeg, WebSocketMessageType.Binary, true, context.RequestAborted);
-	}
-	catch(OperationCanceledException) {  }
-	catch(WebSocketException) {  }
-});
+		byte[] monitorListJson = JsonSerializer.SerializeToUtf8Bytes(
+			new
+			{
+				type = "monitors",
+				monitors = state.Monitors,
+				selected = state.SelectedMonitor,
+			},
+			jsonOptions
+		);
 
-using CancellationTokenSource cts = new();
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+		await ws.SendAsync(monitorListJson, WebSocketMessageType.Text, true, wsCts.Token);
+
+		Task sendTask = SendFramesAsync(ws, hub, wsCts.Token);
+		Task receiveTask = ReceiveControlAsync(ws, state, stream, writeLock, wsCts.Token);
+
+		await Task.WhenAny(sendTask, receiveTask);
+		wsCts.Cancel();
+
+		try
+		{
+			await Task.WhenAll(sendTask, receiveTask);
+		}
+		catch (OperationCanceledException) { }
+		catch (WebSocketException) { }
+		catch (IOException) { }
+		catch (ObjectDisposedException) { }
+	}
+	catch (OperationCanceledException) { }
+	catch (WebSocketException) { }
+	catch (IOException) { }
+	catch (ObjectDisposedException) { }
+});
 
 await app.StartAsync();
 
@@ -248,3 +310,99 @@ finally
 }
 
 await app.StopAsync();
+
+static async Task SendFramesAsync(WebSocket ws, FrameHub hub, CancellationToken ct)
+{
+	await foreach (byte[] jpeg in hub.Reader.ReadAllAsync(ct))
+		await ws.SendAsync(jpeg, WebSocketMessageType.Binary, true, ct);
+}
+
+static async Task ReceiveControlAsync(
+	WebSocket ws,
+	ViewerState state,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	byte[] buffer = new byte[1024];
+	using MemoryStream messageBuffer = new();
+
+	while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+	{
+		WebSocketReceiveResult result = await ws.ReceiveAsync(
+			new ArraySegment<byte>(buffer),
+			ct
+		);
+
+		if (result.MessageType == WebSocketMessageType.Close)
+		{
+			await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+			return;
+		}
+
+		if (result.MessageType != WebSocketMessageType.Text)
+		{
+			messageBuffer.SetLength(0);
+			continue;
+		}
+
+		messageBuffer.Write(buffer, 0, result.Count);
+
+		if (!result.EndOfMessage)
+		{
+			if (messageBuffer.Length > 4096)
+			{
+				Console.WriteLine("[warn] Ignoring oversized WebSocket control message.");
+				messageBuffer.SetLength(0);
+			}
+
+			continue;
+		}
+
+		string text = Encoding.UTF8.GetString(messageBuffer.ToArray());
+		messageBuffer.SetLength(0);
+
+		JsonDocument document;
+		try
+		{
+			document = JsonDocument.Parse(text);
+		}
+		catch (JsonException)
+		{
+			Console.WriteLine($"[warn] Invalid WebSocket control message: {text}");
+			continue;
+		}
+
+		using (document)
+		{
+			JsonElement root = document.RootElement;
+
+			if (!root.TryGetProperty("type", out JsonElement typeElement) ||
+				typeElement.GetString() != "select")
+				continue;
+
+			if (!root.TryGetProperty("monitor", out JsonElement monitorElement) ||
+				!monitorElement.TryGetInt32(out int index))
+				continue;
+
+			if (!state.SelectMonitor(index))
+			{
+				Console.WriteLine($"[warn] Viewer selected invalid monitor {index}.");
+				continue;
+			}
+
+			byte[] payload = new byte[2];
+			BinaryPrimitives.WriteUInt16BigEndian(payload, (ushort)index);
+
+			await writeLock.WaitAsync(ct);
+			try
+			{
+				await MessageWriter.WriteAsync(stream, MessageType.SelectMonitor, payload, ct);
+			}
+			finally
+			{
+				writeLock.Release();
+			}
+		}
+	}
+}

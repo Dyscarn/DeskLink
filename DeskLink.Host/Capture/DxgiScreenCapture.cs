@@ -233,15 +233,12 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 				}
 				
 				// no new frame since last time, hand back the old one so the viewer isn't staring at black
-				if (info.LastPresentTime == 0)
+				if (info.LastPresentTime == 0 && slot.LastFrame is not null)
 				{
-					if (slot.LastFrame is not null)
+					if (pointerChanged)
 					{
-						if(pointerChanged)
-						{
-							slot.LastFrame = slot.LastFrame with { Cursor = BuildCursor(slot) };
-							return slot.LastFrame;
-						}
+						slot.LastFrame = slot.LastFrame with { Cursor = BuildCursor(slot) };
+						return slot.LastFrame;
 					}
 
 					if (Environment.TickCount64 >= deadline)
@@ -394,5 +391,10 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 	{
 		foreach (OutputSlot s in _slots) s.Dispose();
 		_factory?.Dispose();
+	}
+	
+	public void ResetMonitor(int monitorIndex)
+	{
+		Recreate(_slots[monitorIndex]);
 	}
 }

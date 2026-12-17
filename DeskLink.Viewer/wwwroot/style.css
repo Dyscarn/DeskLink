@@ -42,6 +42,27 @@ body {
 	letter-spacing: 0.02em;
 }
 
+.monitor-picker {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	font-size: 0.85rem;
+	color: var(--muted);
+}
+
+.monitor-picker select {
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	padding: 0.25rem 0.5rem;
+	font: inherit;
+}
+
+.monitor-picker select:disabled {
+	opacity: 0.5;
+}
+
 .status {
 	font-size: 0.85rem;
 	padding: 0.2rem 0.6rem;
