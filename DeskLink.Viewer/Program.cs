@@ -1,11 +1,12 @@
-﻿using System.Buffers.Binary;
+﻿using System.Diagnostics;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using DeskLink.Core;
-using DeskLink.Core.Capture;
+using DeskLink.Viewer;
 
 string? Host = null;
 while (Host == null)
@@ -190,75 +191,46 @@ switch (result.Header.Type)
 		return;
 }
 
-int frameCount = 0;
-// int index = 0;
-long bytesSinceReport = 0;
-long lastReport = Environment.TickCount64;
-// long lastSave = 0;
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
+WebApplication app = builder.Build();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseWebSockets();
+
+FrameHub hub = new();
+
+app.Map("/ws", async context =>
+{
+	if (!context.WebSockets.IsWebSocketRequest)
+	{
+		context.Response.StatusCode = StatusCodes.Status400BadRequest;
+		return;
+	}
+	
+	using WebSocket ws = await context.WebSockets.AcceptWebSocketAsync();
+	try
+	{
+		await foreach(byte[] jpeg in hub.Reader.ReadAllAsync(context.RequestAborted))
+			await ws.SendAsync(jpeg, WebSocketMessageType.Binary, true, context.RequestAborted);
+	}
+	catch(OperationCanceledException) {  }
+	catch(WebSocketException) {  }
+});
+
+using CancellationTokenSource cts = new();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+await app.StartAsync();
+
+Process.Start(new ProcessStartInfo("http://127.0.0.1:5080") { UseShellExecute = true });
 try
 {
-	while (true)
-	{
-		Message message = await MessageReader.ReadAsync(stream);
-		
-		if(message.Header.Type == MessageType.Disconnect)
-		{
-			Console.WriteLine("Host ended the session.");
-			break;
-		}
-		
-		if(message.Header.Type != MessageType.ScreenFrame)
-		{
-			Util.WriteLineVerbose($"Ignoring unexpected message {message.Header.Type}.");
-			continue;
-		}
-		
-		byte[] payload = message.Payload;
-		const int prefix = ProtocolConstants.FramePrefixSize;
-		
-		if(payload.Length < prefix)
-		{
-			Console.WriteLine("Malformed frame: payload shorter than prefix");
-			break;
-		}
-		
-		FrameCodec codec = (FrameCodec)payload[0];
-		int monitor = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(2, 2));
-		int width = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(4, 4)));
-		int height = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(8, 4)));
-		int jpegLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(12, 4)));
-		
-		if(codec != FrameCodec.Jpeg || width <= 0 || height <= 0 || jpegLength != payload.Length - prefix)
-		{
-			Console.WriteLine("Malformed frame header.");
-			break;
-		}
-		
-		ReadOnlySpan<byte> jpeg = payload.AsSpan(prefix);
-		
-		frameCount++;
-		bytesSinceReport += jpeg.Length;
-		
-		long now = Environment.TickCount64;
-		
-		// if(lastSave == 0 || now - lastSave >= 1000)
-		// {
-		// 	index++;
-		// 	File.WriteAllBytes($"latest{index}.jpg", jpeg);
-		// 	lastSave = now;
-		// }
-		
-		if(now - lastReport >= 1000)
-		{
-			Console.WriteLine($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpeg.Length / 1024} KB/frame | {bytesSinceReport / 1024} KB/s");
-			frameCount = 0;
-			bytesSinceReport = 0;
-			lastReport = now;
-		}
-	}
+	await FrameReceiver.ReceiveAsync(stream, hub, cts.Token);
 }
-catch(EndOfStreamException)
+catch (OperationCanceledException) {  }
+catch (EndOfStreamException)
 {
 	Console.WriteLine("Host closed the connection.");
 }
@@ -266,3 +238,13 @@ catch(IOException ex)
 {
 	Console.WriteLine($"Connection lost: {ex.Message}");
 }
+catch(InvalidDataException ex)
+{
+	Console.WriteLine($"Protocol error: {ex.Message}");
+}
+finally
+{
+	hub.Writer.TryComplete();
+}
+
+await app.StopAsync();

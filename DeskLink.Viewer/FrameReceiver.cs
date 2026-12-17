@@ -1,0 +1,64 @@
+using System.Buffers.Binary;
+using System.Net.Security;
+using DeskLink.Core;
+using DeskLink.Core.Capture;
+
+namespace DeskLink.Viewer;
+
+internal static class FrameReceiver
+{
+	public static async Task ReceiveAsync(SslStream stream, FrameHub hub, CancellationToken ct)
+	{
+		int frameCount = 0;
+		long bytesSinceReport = 0;
+		long lastReport = Environment.TickCount64;
+
+		while (!ct.IsCancellationRequested)
+		{
+			Message message = await MessageReader.ReadAsync(stream, ct);
+			
+			if(message.Header.Type == MessageType.Disconnect)
+			{
+				Console.WriteLine("Host ended the session.");
+				return;
+			}
+			
+			if(message.Header.Type != MessageType.ScreenFrame)
+			{
+				Util.WriteLineVerbose($"Ignoring unexpected message {message.Header.Type}.");
+				continue;
+			}
+			
+			byte[] payload = message.Payload;
+			const int prefix = ProtocolConstants.FramePrefixSize;
+			
+			if(payload.Length < prefix)
+				throw new InvalidDataException("Malformed frame: payload shorter than prefix.");
+			
+			FrameCodec codec = (FrameCodec)payload[0];
+			int monitor = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(2, 2));
+			int width = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(4, 4)));
+			int height = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(8, 4)));
+			int jpegLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(12, 4)));
+			
+			if(codec != FrameCodec.Jpeg || width <= 0 || height <= 0 || jpegLength != payload.Length - prefix)
+				throw new InvalidDataException("Malformed frame header.");
+			
+			// send pure JPEG bytes to the browser
+			byte[] jpeg = payload[prefix..];
+			hub.Writer.TryWrite(jpeg);
+			
+			frameCount++;
+			bytesSinceReport += jpeg.Length;
+			
+			long now = Environment.TickCount64;
+			if(now - lastReport >= 1000)
+			{
+				Console.WriteLine($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpeg.Length / 1024} KB/frame | {bytesSinceReport / 1024} KB/s");
+				frameCount = 0;
+				bytesSinceReport = 0;
+				lastReport = now;
+			}
+		}
+	}
+}

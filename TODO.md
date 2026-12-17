@@ -22,8 +22,8 @@
 		- [x] JPEG
 		- [ ] H.264 (check)
 	- [x] Send over the network
-	- [ ] Convert DeskLink.Viewer to ASP.NET
-	- [ ] Decode to a WriteableBitmap and display it with ASP.NET
+	- [x] Convert DeskLink.Viewer to ASP.NET
+	- [x] Decode to a WriteableBitmap and display it with ASP.NET
 	- [ ] Handling backing up queue (adaptive FPS)
 	- [ ] Cursor capture
 	- [ ] Multi-monitor support

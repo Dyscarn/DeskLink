@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>DeskLink Viewer</title>
+		<link rel="stylesheet" href="style.css">
+	</head>
+	
+	<body>
+		<header class="topbar">
+			<span class="brand">DeskLink Viewer</span>
+			<span id="status" class="status">Connecting...</span>
+			<span id="stats" class="stats"></span>
+		</header>
+		
+		<main class="stage">
+			<canvas id="screen" width="1" height="1"></canvas>
+			<p id="placeholder" class="placeholder">Waiting for the host's screen...</p>
+		</main>
+		
+		<script src="app.js"></script>
+	</body>
+</html>
