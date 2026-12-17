@@ -5,6 +5,7 @@ public sealed record HostOptions
 	public static bool CaptureTest { get; private set; }
 	public static bool EncodeTest { get; private set; }
 	public static string? BindAddress { get; private set; }
+	public static int TargetFps { get; private set; } = 30;
 
 	public static void init(string[] args)
 	{
@@ -14,7 +15,16 @@ public sealed record HostOptions
 		for(int i = 0; i < args.Length; i++)
 		{
 			if(args[i] == "--bind" && i + 1 < args.Length)
+			{
 				BindAddress = args[++i];
+				continue;
+			}
+			
+			if(args[i] == "--fps" && i + 1 < args.Length && int.TryParse(args[++i], out int fps))
+			{
+				TargetFps = Math.Clamp(fps, 5, 60);
+				continue;
+			}
 		}
 	}
 }

@@ -11,6 +11,7 @@ internal static class FrameReceiver
 	{
 		int frameCount = 0;
 		long bytesSinceReport = 0;
+		long lastDropped = 0;
 		long lastReport = Environment.TickCount64;
 
 		while (!ct.IsCancellationRequested)
@@ -46,7 +47,7 @@ internal static class FrameReceiver
 			
 			// send pure JPEG bytes to the browser
 			byte[] jpeg = payload[prefix..];
-			hub.Writer.TryWrite(jpeg);
+			hub.Publish(jpeg);
 			
 			frameCount++;
 			bytesSinceReport += jpeg.Length;
@@ -54,7 +55,10 @@ internal static class FrameReceiver
 			long now = Environment.TickCount64;
 			if(now - lastReport >= 1000)
 			{
-				Console.WriteLine($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpeg.Length / 1024} KB/frame | {bytesSinceReport / 1024} KB/s");
+				long droppedNow = hub.Dropped;
+				long droppedThisSecond = droppedNow - lastDropped;
+				lastDropped = droppedNow;
+				Console.WriteLine($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpeg.Length / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
 				frameCount = 0;
 				bytesSinceReport = 0;
 				lastReport = now;

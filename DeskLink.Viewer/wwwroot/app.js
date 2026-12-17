@@ -5,7 +5,8 @@ const statsEl = document.getElementById("stats");
 const placeholder = document.getElementById("placeholder");
 
 let ws;
-let frames = 0;
+let received = 0;
+let dropped = 0;
 let bytes = 0;
 let lastReport = performance.now();
 let rendering = false;
@@ -19,9 +20,11 @@ function updateStats() {
 	const now = performance.now();
 	if (now - lastReport < 1000) return;
 
-	const fps = Math.round(frames * 1000 / (now - lastReport));
-	statsEl.textContent = `${fps} fps · ${Math.round(bytes / 1024)} KB/s`;
-	frames = 0;
+	const dt = now - lastReport;
+	statsEl.textContent = `${Math.round(rendered * 1000 / dt)} fps rendered · ${Math.round(received * 1000 / dt)} received · ${dropped} dropped · ${Math.round(bytes / 1024)} KB/s`;
+	received = 0;
+	rendered = 0;
+	dropped = 0;
 	bytes = 0;
 	lastReport = now;
 }
@@ -44,7 +47,11 @@ function connect() {
 		bytes += event.data.byteLength;
 		updateStats();
 
-		if (rendering) return; // drop this frame if previous one is still decoding
+		if (rendering) {
+			dropped++;
+			updateStats();
+			return;
+		} // drop this frame if previous one is still decoding
 		rendering = true;
 
 		try {
@@ -59,12 +66,14 @@ function connect() {
 			ctx.drawImage(bitmap, 0, 0);
 			bitmap.close();
 
+			rendered++;
 			canvas.classList.add("visible");
 			placeholder.classList.add("hidden");
 		} catch (err) {
 			console.error("Failed to decode frame", err);
 		} finally {
 			rendering = false;
+			updateStats();
 		}
 	};
 }

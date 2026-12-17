@@ -13,4 +13,15 @@ sealed class FrameHub
 	
 	public ChannelWriter<byte[]> Writer => _channel.Writer;
 	public ChannelReader<byte[]> Reader => _channel.Reader;
+	
+	private long _dropped;
+	public long Dropped => Interlocked.Read(ref _dropped);
+	
+	public void Publish(byte[] frame)
+	{
+		if(_channel.Reader.CanCount && _channel.Reader.Count > 0)
+			Interlocked.Increment(ref _dropped);
+		
+		_channel.Writer.TryWrite(frame);
+	}
 }

@@ -74,18 +74,27 @@ Console.WriteLine("Waiting for a viewer...");
 
 using CancellationTokenSource cts = new();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-while (!cts.IsCancellationRequested)
+
+NativeMethods.BeginHighResolutionTimers();
+try
 {
-	try
+	while (!cts.IsCancellationRequested)
 	{
-		await ViewerSession.RunAsync(listener, certificate, pin, cts.Token);
+		try
+		{
+			await ViewerSession.RunAsync(listener, certificate, pin, cts.Token);
+		}
+		catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
+		{
+			Console.WriteLine($"Viewer disconnected: {ex.Message}");
+			if (ex is OperationCanceledException)
+				break;
+		}
 	}
-	catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
-	{
-		Console.WriteLine($"Viewer disconnected: {ex.Message}");
-		if (ex is OperationCanceledException)
-			break;
-	}
+}
+finally
+{
+	NativeMethods.EndHighResolutionTimers();
 }
 
 listener.Stop();

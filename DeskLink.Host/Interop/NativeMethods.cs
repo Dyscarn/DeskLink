@@ -14,6 +14,15 @@ internal static partial class NativeMethods
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
+	[DllImport("winmm.dll")]
+	private static extern uint timeBeginPeriod(uint uPeriod);
+	
+	[DllImport("winmm.dll")]
+	private static extern uint timeEndPeriod(uint uPeriod);
+	
+	public static void BeginHighResolutionTimers() => timeBeginPeriod(1);
+	public static void EndHighResolutionTimers() => timeBeginPeriod(1);
+
 	public static void EnablePerMonitorDpiAwareness()
 	{
 		if (SetProcessDpiAwarenessContext(PerMonitorAwareV2))

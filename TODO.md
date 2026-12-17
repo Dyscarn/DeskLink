@@ -24,7 +24,7 @@
 	- [x] Send over the network
 	- [x] Convert DeskLink.Viewer to ASP.NET
 	- [x] Decode to a WriteableBitmap and display it with ASP.NET
-	- [ ] Handling backing up queue (adaptive FPS)
+	- [x] Handling backing up queue (adaptive FPS)
 	- [x] Cursor capture
 	- [ ] Multi-monitor support
 - [ ] Phase 2 - Architecture

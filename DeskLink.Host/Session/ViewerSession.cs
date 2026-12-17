@@ -8,7 +8,6 @@ using System.Text;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
 using DeskLink.Host.Capture;
-using SharpGen.Runtime;
 using SkiaSharp;
 
 namespace DeskLink.Host.Session;
@@ -121,11 +120,17 @@ internal static class ViewerSession
 		
 		Stopwatch sw = Stopwatch.StartNew();
 		long lastStats = Environment.TickCount64;
+		
 		int sent = 0, skipped = 0;
 		long captureMs = 0, encodeMs = 0, writeMs = 0;
+		
+		double maxFps = HostOptions.TargetFps;
+		double targetFps = maxFps;
+		const double MinFps = 10.0;
 
 		while (!ct.IsCancellationRequested)
 		{
+			long frameStart = Stopwatch.GetTimestamp();
 			long t0 = sw.ElapsedMilliseconds;
 			CapturedFrame? frame = capture.CaptureAsync(0, 1000);
 			long t1 = sw.ElapsedMilliseconds;
@@ -149,10 +154,30 @@ internal static class ViewerSession
 			sent++;
 			lastSent = frame;
 			
+			double budgetMs = 1000.0 / targetFps;
+			double elapsedMs = (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency;
+			double remainingMs = budgetMs - elapsedMs;
+			
+			if(remainingMs > 1)
+				await Task.Delay(TimeSpan.FromMilliseconds(remainingMs), ct);
+			
 			long now = Environment.TickCount64;
 			if(now - lastStats >= 1000)
 			{
-				Console.WriteLine($"sent {sent} skipped {skipped} | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
+				double avgWorkMs = sent > 0 ? (double)(encodeMs + writeMs) / sent : 0;
+				
+				if(sent >= 5 && avgWorkMs > 0)
+				{
+					double budget = 1000.0 / targetFps;
+					
+					if(avgWorkMs > budget)
+						targetFps = Math.Max(MinFps, targetFps - 2);
+					else if(avgWorkMs < budget * 0.6)
+						targetFps = Math.Min(maxFps, targetFps + 1);
+				}
+				
+				Console.WriteLine($"sent {sent} skipped {skipped} | target {targetFps:0} fps | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
+				
 				sent = skipped = 0;
 				captureMs = encodeMs = writeMs = 0;
 				lastStats = now;
