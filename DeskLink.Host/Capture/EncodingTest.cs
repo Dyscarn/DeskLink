@@ -29,7 +29,7 @@ internal static class EncodingTest
 
             foreach(int q in Qualities)
             {
-                JpegFrameEncoder enc = new(q);
+                using JpegFrameEncoder enc = new(q);
                 byte[] encodedBuffer = new byte[raw + 65536]; // raw = W*H*4, safely above JPEG
                 int len = enc.Encode(frame, encodedBuffer); // also warms up the bitmap for the benchmark
 
