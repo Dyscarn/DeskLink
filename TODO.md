@@ -16,7 +16,7 @@
 		- [x] Prevent stopping the listener after just one client
 		- [x] Unify fingerprint format on both host and client
 		- [x] Filter IPs by valid ones inside the same LAN and those that are hosting
-- [ ] Phase 1 - Core Remote Desktop
+- [x] Phase 1 - Core Remote Desktop
 	- [x] Capture with DXGI
 	- [x] Encoding with JPEG
 	- [x] Send over the network
