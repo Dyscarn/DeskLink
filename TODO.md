@@ -28,8 +28,7 @@
 	- [ ] Cursor capture
 	- [ ] Multi-monitor support
 - [ ] Phase 2 - Architecture
-	- [ ] Basic UI
-	- [ ] Blazor launching Viewer for screen sharing
+	- [ ] Basic UI with ASP.NET
 	- [ ] Input injection
 - [ ] Phase 3 - Polish
 	- [ ] Elaborate UI
