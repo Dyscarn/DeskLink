@@ -35,5 +35,20 @@
 	- [ ] Reconnection handling
 	- [ ] Session start/end lifecycle
 	- [ ] Frame pacing & bandwidth adaptation
-	- [ ] H.264 codec behind switch
 	- [ ] Logging / diagnostics
+- [ ] Phase 4 - Optional / Stretch
+	- [ ] Linux host
+		- [ ] Extract platform abstractions
+			- [ ] IScreenCapture
+			- [ ] IInputInjector
+			- [ ] Certificate storage
+		- [ ] X11 backend
+			- [ ] XShm/XGetImage capture
+			- [ ] XFixes cursor capture
+			- [ ] XTest input injection
+			- [ ] XRandR multi.monitor geometry
+		- [ ] Wayland backend
+			- [ ] xdg-desktop-portal ScreenCast + PipeWire capture
+			- [ ] RemoteDesktop portal / libei input injection
+		- [ ] Packaging and usage docs
+	- [ ] H.264 behind codec switch	
