@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using DeskLink.Core.Capture;
+using SkiaSharp;
+using Vortice.DXGI;
 
 namespace DeskLink.Host.Capture;
 
@@ -30,17 +32,22 @@ internal static class EncodingTest
 			foreach (int q in Qualities)
 			{
 				using JpegFrameEncoder enc = new(q);
-				byte[] encodedBuffer = new byte[raw + 65536]; // raw = W*H*4, safely above JPEG
-				int len = enc.Encode(frame, encodedBuffer); // also warms up the bitmap for the benchmark
+				using SKData warmup = enc.Encode(frame);
 
 				// encode a bunch of times so the stopwatch isn't dominated by startup noise
 				const int iterations = 20;
 				Stopwatch sw = Stopwatch.StartNew();
+				int len = 0;
 				for (int n = 0; n < iterations; n++)
-					len = enc.Encode(frame, encodedBuffer);
+				{
+					using SKData data = enc.Encode(frame);
+					len = data.AsSpan().Length;
+				}
 				sw.Stop();
 
-				File.WriteAllBytes($"capture-{i}-q{q}.jpg", encodedBuffer[..len]);
+				using(SKData output = enc.Encode(frame))
+				using(FileStream fs = File.Create($"capture-{i}-q{q}.jpg"))
+					fs.Write(output.AsSpan());
 
 				double ms = sw.Elapsed.TotalMilliseconds / iterations;
 				Console.WriteLine($"    q{q}: {len:N0} B ({100 * len / raw:F1}% of raw) {ms:F1} ms/frame ~{1000 / ms:F0} fps");

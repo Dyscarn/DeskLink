@@ -42,8 +42,51 @@ public static class MessageWriter
 		BinaryPrimitives.WriteUInt32BigEndian(header[4..8], payloadLength);
 	}
 
-	public static async Task WriteFrameAsync(SslStream stream, CapturedFrame frame, Memory<byte> memory, CancellationToken ct)
+	public static Task WriteFrameAsync(SslStream stream, CapturedFrame frame, ReadOnlySpan<byte> encoded, CancellationToken ct)
 	{
+		int payloadLength = ProtocolConstants.FramePrefixSize + encoded.Length;
+		if((uint)payloadLength > ProtocolConstants.MAX_PAYLOAD_SIZE)
+			throw new InvalidOperationException("Payload is too large.");
+		
+		int totalLength = ProtocolConstants.HEADER_SIZE + payloadLength;
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(totalLength);
 
+		try
+		{
+			Span<byte> span = buffer.AsSpan(0, totalLength);
+			WriteHeader(span[..ProtocolConstants.HEADER_SIZE], MessageType.ScreenFrame, (uint)payloadLength);
+			
+			Span<byte> payload = span[ProtocolConstants.HEADER_SIZE..];
+			payload[0] = (byte)FrameCodec.Jpeg;
+			payload[1] = 0;
+			BinaryPrimitives.WriteUInt16BigEndian(payload[2..4], (ushort)frame.MonitorIndex);
+			BinaryPrimitives.WriteUInt32BigEndian(payload[4..8], (uint)frame.Width);
+			BinaryPrimitives.WriteUInt32BigEndian(payload[8..12], (uint)frame.Height);
+			BinaryPrimitives.WriteUInt32BigEndian(payload[12..16], (uint)encoded.Length);
+			encoded.CopyTo(payload[ProtocolConstants.FramePrefixSize..]);
+			
+			return WriteAndReturnAsync(stream, buffer, totalLength, ct);
+		}
+		catch
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+			throw;
+		}
+	}
+	
+	private static async Task WriteAndReturnAsync(
+		SslStream stream,
+		byte[] buffer,
+		int totalLength,
+		CancellationToken ct)
+	{
+		try
+		{
+			await stream.WriteAsync(buffer.AsMemory(0, totalLength), ct);
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
 	}
 }

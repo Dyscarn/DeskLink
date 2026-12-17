@@ -7,6 +7,7 @@ using System.Text;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
 using DeskLink.Host.Capture;
+using SkiaSharp;
 
 namespace DeskLink.Host.Session;
 
@@ -114,11 +115,6 @@ internal static class ViewerSession
 		using DxgiScreenCapture capture = new();
 		using JpegFrameEncoder encoder = new(80);
 
-		MonitorInfo monitor = capture.Monitors[0];
-		int protocolCap = (int)ProtocolConstants.MAX_PAYLOAD_SIZE - ProtocolConstants.FramePrefixSize;
-		long rawBound = (long)monitor.Width * monitor.Height * 4 + 65536;
-
-		byte[] encodedBuffer = new byte[(int)Math.Min(rawBound, protocolCap)];
 		CapturedFrame? lastSent = null;
 
 		while (!ct.IsCancellationRequested)
@@ -131,9 +127,8 @@ internal static class ViewerSession
 				continue;
 			}
 
-			int length = encoder.Encode(frame, encodedBuffer);
-
-			await MessageWriter.WriteFrameAsync(stream, frame, encodedBuffer.AsMemory(0, length), ct);
+			using SKData data = encoder.Encode(frame);
+			await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), ct);
 
 			lastSent = frame;
 		}

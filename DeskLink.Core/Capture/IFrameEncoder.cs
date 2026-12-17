@@ -1,3 +1,5 @@
+using SkiaSharp;
+
 namespace DeskLink.Core.Capture;
 
 /// <summary>
@@ -5,5 +7,5 @@ namespace DeskLink.Core.Capture;
 /// </summary>
 public interface IFrameEncoder : IDisposable
 {
-	int Encode(CapturedFrame frame, Span<byte> destination);
+	SKData Encode(CapturedFrame frame);
 }

@@ -13,7 +13,7 @@ public sealed class JpegFrameEncoder : IFrameEncoder
 
 	public JpegFrameEncoder(int quality = 85) => _quality = quality;
 
-	public int Encode(CapturedFrame f, Span<byte> destination)
+	public SKData Encode(CapturedFrame f)
 	{
 		if (_bitmap is null || _bitmap.Width != f.Width || _bitmap.Height != f.Height)
 		{
@@ -22,14 +22,7 @@ public sealed class JpegFrameEncoder : IFrameEncoder
 		}
 
 		Marshal.Copy(f.BgraPixels, 0, _bitmap.GetPixels(), f.BgraPixels.Length);
-
-		using SKData data = _bitmap.Encode(SKEncodedImageFormat.Jpeg, _quality);
-		ReadOnlySpan<byte> encoded = data.AsSpan();
-		if (encoded.Length > destination.Length)
-			throw new InvalidOperationException("Destination buffer is too small for the encoded frame.");
-
-		encoded.CopyTo(destination);
-		return encoded.Length;
+		return _bitmap.Encode(SKEncodedImageFormat.Jpeg, _quality);
 	}
 
 	public void Dispose() => _bitmap?.Dispose();

@@ -54,7 +54,7 @@ Console.WriteLine("Certificate fingerprint:");
 Console.WriteLine(fingerprint);
 Console.WriteLine();
 
-Console.WriteLine($"Listening on 127.0.0.1:{ProtocolConstants.NET_PORT}");
+Console.WriteLine($"Listening on {listener.LocalEndpoint}:{ProtocolConstants.NET_PORT}");
 Console.WriteLine("Waiting for a viewer...");
 
 using CancellationTokenSource cts = new();
