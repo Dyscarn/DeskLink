@@ -21,7 +21,7 @@
 	- [ ] Encoding
 		- [x] JPEG
 		- [ ] H.264 (check)
-	- [ ] Send over the network
+	- [x] Send over the network
 	- [ ] Convert DeskLink.Viewer to WPF
 	- [ ] Decode to a WriteableBitmap and display it with WPF
 	- [ ] Handling backing up queue (adaptive FPS)
