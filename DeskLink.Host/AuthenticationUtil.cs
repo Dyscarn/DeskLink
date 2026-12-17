@@ -22,56 +22,38 @@ class AuthenticationUtil
 		CryptographicOperations.ZeroMemory(pinKey);
 		return result;
 	}
-
-	public static IPAddress SelectLanAddress()
+	
+	public sealed record LanCandidate(IPAddress Address, string InterfaceName, string Description, NetworkInterfaceType Type)
 	{
-		List<IPAddress> candidates = new();
-
-		// gets all available & valid LAN IP addresses in every network interface of this device
-		foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+		public bool IsPrivate => Util.IsPrivateLanIpv4(Address);
+		public bool IsLinkLocal => Util.IsLinkLocalIpv4(Address);
+	}
+	
+	private static int Rank(LanCandidate c) => c.IsPrivate ? 0 : c.IsLinkLocal ? 1 : 2;
+	public static List<LanCandidate> GetLanCandidates()
+	{
+		List<LanCandidate> candidates = new();
+		
+		foreach(NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
 		{
-			if (ni.OperationalStatus != OperationalStatus.Up)
+			if(ni.OperationalStatus != OperationalStatus.Up)
 				continue;
-			if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+			if(ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
 				continue;
-
-			IPInterfaceProperties props = ni.GetIPProperties();
-			foreach (UnicastIPAddressInformation addr in props.UnicastAddresses)
+			
+			foreach(UnicastIPAddressInformation addr in ni.GetIPProperties().UnicastAddresses)
 			{
 				IPAddress ip = addr.Address;
-				if (ip.AddressFamily != AddressFamily.InterNetwork)
+				if(ip.AddressFamily != AddressFamily.InterNetwork)
 					continue;
-				if (IPAddress.IsLoopback(ip))
+				if(IPAddress.IsLoopback(ip))
 					continue;
-				if (ip.IsIPv6Multicast)
-					continue;
-
-				candidates.Add(ip);
+				
+				candidates.Add(new LanCandidate(ip, ni.Name, ni.Description, ni.NetworkInterfaceType));
 			}
 		}
-
-		// gives priority to private IPs and links
-		candidates.Sort((a, b) =>
-		{
-			int rank(IPAddress x) =>
-				Util.IsPrivateLanIpv4(x) ? 0 :
-				Util.IsLinkLocalIpv4(x) ? 1 : 2;
-			return rank(a).CompareTo(rank(b));
-		});
-
-		// checks every IP based on priority and returns the first one that works
-		foreach (IPAddress ip in candidates)
-		{
-			try
-			{
-				using TcpListener test = new(new IPEndPoint(ip, ProtocolConstants.NET_PORT));
-				test.Start();
-				test.Stop();
-				return ip;
-			}
-			catch (SocketException) { }
-		}
-
-		throw new InvalidOperationException("No available LAN IPv4 address could be bound for listening.");
+		
+		candidates.Sort((a, b) => Rank(a).CompareTo(Rank(b)));
+		return candidates;
 	}
 }

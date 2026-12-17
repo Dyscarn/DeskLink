@@ -44,17 +44,32 @@ X509Certificate2 certificate = HostCertificate.GetOrCreate();
 string fingerprint = HostCertificate.GetFingerprint(certificate);
 
 // pick a lan ip we can actually bind and listen on
-IPAddress lanAddress = AuthenticationUtil.SelectLanAddress();
+IPAddress lanAddress = NetworkSelector.ChooseAddress();
 
-IPEndPoint ipEndPoint = new(lanAddress, ProtocolConstants.NET_PORT);
-TcpListener listener = new(ipEndPoint);
-listener.Start();
+TcpListener listener = new(new IPEndPoint(lanAddress, ProtocolConstants.NET_PORT));
+try
+{
+	listener.Start();
+}
+catch (SocketException ex)
+{
+	Console.WriteLine($"Could not listen on {lanAddress}:{ProtocolConstants.NET_PORT}: {ex.Message}");
+	return;
+}
 
 Console.WriteLine("Certificate fingerprint:");
 Console.WriteLine(fingerprint);
 Console.WriteLine();
 
-Console.WriteLine($"Listening on {listener.LocalEndpoint}:{ProtocolConstants.NET_PORT}");
+Console.WriteLine($"Listening on {listener.LocalEndpoint}");
+
+if (lanAddress.Equals(IPAddress.Any))
+{
+	Console.WriteLine("Reachable on:");
+	foreach(AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
+		Console.WriteLine($"  {c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})");
+}
+
 Console.WriteLine("Waiting for a viewer...");
 
 using CancellationTokenSource cts = new();

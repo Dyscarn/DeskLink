@@ -188,6 +188,7 @@ switch (result.Header.Type)
 }
 
 int frameCount = 0;
+int index = 0;
 long bytesSinceReport = 0;
 long lastReport = Environment.TickCount64;
 long lastSave = 0;
@@ -240,7 +241,8 @@ try
 		
 		if(lastSave == 0 || now - lastSave >= 1000)
 		{
-			File.WriteAllBytes("latest.jpg", jpeg);
+			index++;
+			File.WriteAllBytes($"latest{index}.jpg", jpeg);
 			lastSave = now;
 		}
 		
