@@ -1,0 +1,15 @@
+{
+	"todo.embedded.exclude": [
+		"**/.git",
+	],
+	"files.trimTrailingWhitespace": false,
+	"editor.trimAutoWhitespace": false,
+	"vscord.status.details.text.viewing": "In DeskLink",
+	"vscord.status.details.text.editing": "In DeskLink",
+	"editor.insertSpaces": false,
+	"editor.detectIndentation": true,
+	"editor.autoIndent": "full",
+	"[markdown][plaintext]": {
+		"editor.insertSpaces": true
+	}
+}
