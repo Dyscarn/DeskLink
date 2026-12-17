@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 
 namespace DeskLink.Core;
@@ -14,25 +15,28 @@ public static class MessageWriter
 		if(payload.Length > ProtocolConstants.MaxPayloadSize)
 			throw new InvalidOperationException("Payload is too large.");
 		
-		byte[] header = new byte[ProtocolConstants.HeaderSize];
-		
-		BinaryPrimitives.WriteUInt16BigEndian(
-			header.AsSpan(0, 2),
-			ProtocolConstants.Magic
-		);
-		
+		int totalLength = ProtocolConstants.HeaderSize + payload.Length;
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(totalLength);
+
+		try
+		{
+			Span<byte> span = buffer.AsSpan(0, totalLength);
+			WriteHeader(span[..ProtocolConstants.HeaderSize], type, (uint)payload.Length);
+			payload.Span.CopyTo(span[ProtocolConstants.HeaderSize..]);
+
+			await stream.WriteAsync(span.ToArray(), cancellationToken);
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
+	}
+
+	private static void WriteHeader(Span<byte> header, MessageType type, uint payloadLength)
+	{
+		BinaryPrimitives.WriteUInt16BigEndian(header[0..2], ProtocolConstants.Magic);
 		header[2] = ProtocolConstants.Version;
 		header[3] = (byte)type;
-		
-		BinaryPrimitives.WriteUInt32BigEndian(
-			header.AsSpan(4, 4),
-			(uint)payload.Length
-		);
-		
-		// header first, then the payload, otherwise the reader has no idea what's coming
-		await stream.WriteAsync(header, cancellationToken);
-		
-		if(!payload.IsEmpty)
-			await stream.WriteAsync(payload, cancellationToken);
+		BinaryPrimitives.WriteUInt32BigEndian(header[4..8], payloadLength);
 	}
 }

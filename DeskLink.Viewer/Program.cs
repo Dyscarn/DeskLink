@@ -25,7 +25,10 @@ Util.WriteLines([
 	$"Connecting to {Host}:{ProtocolConstants.NET_PORT}..."
 ]);
 
-TcpClient client = new();
+TcpClient client = new TcpClient
+{
+	NoDelay = true,
+};
 
 await client.ConnectAsync(Host, ProtocolConstants.NET_PORT);
 
@@ -175,13 +178,9 @@ switch (result.Header.Type)
 	
 	case MessageType.AuthFailure:
 		Console.WriteLine("Failed auth.");
-		break;
+		return;
 	
 	default:
 		Console.WriteLine($"Unexpected response: {result.Header.Type}");
-		break;
+		return;
 }
-
-Console.WriteLine();
-Console.WriteLine("Press Enter to exit.");
-Console.ReadLine();

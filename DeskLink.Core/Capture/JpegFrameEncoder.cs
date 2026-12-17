@@ -9,17 +9,28 @@ namespace DeskLink.Core.Capture;
 public sealed class JpegFrameEncoder : IFrameEncoder
 {
     private readonly int _quality;
+    private SKBitmap? _bitmap;
+
     public JpegFrameEncoder(int quality = 85) => _quality = quality;
 
-    public byte[] Encode(CapturedFrame f)
+    public int Encode(CapturedFrame f, Span<byte> destination)
     {
-        // skia has its own image types, so we translate from our plain pixel buffer
-        SKImageInfo info = new(f.Width, f.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        using SKBitmap bitmap = new(info);
-        Marshal.Copy(f.BgraPixels, 0, bitmap.GetPixels(), f.BgraPixels.Length);
-        using SKImage image = SKImage.FromBitmap(bitmap);
-        // beautiful.
-        using SKData data = image.Encode(SKEncodedImageFormat.Jpeg, _quality);
-        return data.ToArray();
+        if(_bitmap is null || _bitmap.Width != f.Width || _bitmap.Height != f.Height)
+        {
+            _bitmap?.Dispose();
+            _bitmap = new SKBitmap(new SKImageInfo(f.Width, f.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        }
+
+        Marshal.Copy(f.BgraPixels, 0, _bitmap.GetPixels(), f.BgraPixels.Length);
+
+        using SKData data = _bitmap.Encode(SKEncodedImageFormat.Jpeg, _quality);
+        ReadOnlySpan<byte> encoded = data.AsSpan();
+        if(encoded.Length > destination.Length)
+            throw new InvalidOperationException("Destination buffer is too small for the encoded frame.");
+
+        encoded.CopyTo(destination);
+        return encoded.Length;
     }
+
+    public void Dispose() => _bitmap?.Dispose();
 }

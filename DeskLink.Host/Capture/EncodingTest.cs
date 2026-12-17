@@ -30,21 +30,20 @@ internal static class EncodingTest
             foreach(int q in Qualities)
             {
                 JpegFrameEncoder enc = new(q);
-                enc.Encode(frame);
+                byte[] encodedBuffer = new byte[raw + 65536]; // raw = W*H*4, safely above JPEG
+                int len = enc.Encode(frame, encodedBuffer); // also warms up the bitmap for the benchmark
 
                 // encode a bunch of times so the stopwatch isn't dominated by startup noise
                 const int iterations = 20;
                 Stopwatch sw = Stopwatch.StartNew();
-                byte[] jpeg = Array.Empty<byte>();
                 for(int n = 0; n < iterations; n++)
-                    jpeg = enc.Encode(frame);
+                    len = enc.Encode(frame, encodedBuffer);
                 sw.Stop();
 
-                double ms = sw.Elapsed.TotalMilliseconds / iterations;
-                string path = $"capture-{i}-q{q}.jpg";
-                File.WriteAllBytes(path, jpeg);
+                File.WriteAllBytes($"capture-{i}-q{q}.jpg", encodedBuffer[..len]);
 
-                Console.WriteLine($"    q{q}: {jpeg.Length:N0} B ({100 * jpeg.Length / raw:F1}% of raw) {ms:F1} ms/frame ~{1000 / ms:F0} fps");
+                double ms = sw.Elapsed.TotalMilliseconds / iterations;
+                Console.WriteLine($"    q{q}: {len:N0} B ({100 * len / raw:F1}% of raw) {ms:F1} ms/frame ~{1000 / ms:F0} fps");
             }
         }
     }
