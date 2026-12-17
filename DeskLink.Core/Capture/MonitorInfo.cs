@@ -11,8 +11,8 @@ namespace DeskLink.Core.Capture;
 /// <param name="Height">Height of the monitor in pixels.</param>
 /// <param name="IsPrimary">Whether this is the primary monitor.</param>
 public sealed record MonitorInfo(
-    int Index,
-    string DeviceName,
-    int X, int Y,
-    int Width, int Height,
-    bool IsPrimary);
+	int Index,
+	string DeviceName,
+	int X, int Y,
+	int Width, int Height,
+	bool IsPrimary);

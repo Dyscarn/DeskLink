@@ -9,6 +9,6 @@ namespace DeskLink.Core.Capture;
 /// <param name="BgraPixels">Raw pixel data in BGRA order, starting from the top row.</param>
 /// <param name="MonitorIndex">Index of the monitor this frame came from.</param>
 public sealed record CapturedFrame(
-    int Width, int Height, int Stride,
-    byte[] BgraPixels,
-    int MonitorIndex);
+	int Width, int Height, int Stride,
+	byte[] BgraPixels,
+	int MonitorIndex);

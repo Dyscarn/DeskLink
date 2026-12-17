@@ -5,5 +5,5 @@ namespace DeskLink.Core.Capture;
 /// </summary>
 public interface IFrameEncoder : IDisposable
 {
-    int Encode(CapturedFrame frame, Span<byte> destination);
+	int Encode(CapturedFrame frame, Span<byte> destination);
 }

@@ -5,6 +5,6 @@ namespace DeskLink.Core.Capture;
 /// </summary>
 public interface IScreenCapture : IDisposable
 {
-    IReadOnlyList<MonitorInfo> Monitors { get; }
-    CapturedFrame? CaptureAsync(int monitorIndex, int timeoutMs);
+	IReadOnlyList<MonitorInfo> Monitors { get; }
+	CapturedFrame? CaptureAsync(int monitorIndex, int timeoutMs);
 }

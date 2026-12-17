@@ -14,7 +14,7 @@ public class Util
 	/// <param name="line">The line to print.</param>
 	public static void WriteLineVerbose(string line)
 	{
-		if(!CoreOptions.Verbose)
+		if (!CoreOptions.Verbose)
 			return;
 
 		lock (_LogLock)
@@ -32,14 +32,14 @@ public class Util
 	/// <param name="verbose">If <c>true</c>, these lines will only print if the program has been started with <c>--verbose</c> and in a different format.</param>
 	public static void WriteLines(string[] lines, bool verbose = false)
 	{
-		if(verbose)
-			foreach(string line in lines)
+		if (verbose)
+			foreach (string line in lines)
 				WriteLineVerbose(line);
 		else
-			foreach(string line in lines)
+			foreach (string line in lines)
 				Console.WriteLine(line);
 	}
-	
+
 	/// <summary>
 	/// Checks if an IP address is a local IPv4 address.
 	/// </summary>
@@ -47,26 +47,26 @@ public class Util
 	/// <returns>If the provided IP address is a local IPv4 address.</returns>
 	public static bool IsPrivateLanIpv4(IPAddress ip)
 	{
-		if(ip.AddressFamily != AddressFamily.InterNetwork)
+		if (ip.AddressFamily != AddressFamily.InterNetwork)
 			return false;
-		
+
 		byte[] bytes = ip.GetAddressBytes();
-		
+
 		// 10.0.0.0/8
-		if(bytes[0] == 10)
+		if (bytes[0] == 10)
 			return true;
-		
+
 		// 172.16.0.0/12
-		if(bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
+		if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
 			return true;
-		
+
 		// 192.168.0.0/16
-		if(bytes[0] == 192 && bytes[1] == 168)
+		if (bytes[0] == 192 && bytes[1] == 168)
 			return true;
-		
+
 		return false;
 	}
-	
+
 	/// <summary>
 	/// Checks if an IP address is a link-local IPv4 address.
 	/// </summary>

@@ -15,275 +15,279 @@ namespace DeskLink.Host.Capture;
 /// </remarks>
 internal sealed class DxgiScreenCapture : IScreenCapture
 {
-    // dxgi hands us this when the duplication dies: resolution change, driver reset, a fullscreen app, whatever
-    private const int ACCESS_LOST = unchecked((int)0x887A0026);
+	// dxgi hands us this when the duplication dies: resolution change, driver reset, a fullscreen app, whatever
+	private const int ACCESS_LOST = unchecked((int)0x887A0026);
 
-    // try the newest feature level first and fall back, because some gpus are stuck in the past
-    private static readonly FeatureLevel[] FeatureLevels =
-    {
-        FeatureLevel.Level_11_1, FeatureLevel.Level_11_0,
-        FeatureLevel.Level_10_1, FeatureLevel.Level_10_0,
-        FeatureLevel.Level_9_3, FeatureLevel.Level_9_2, FeatureLevel.Level_9_1,
-    };
+	// try the newest feature level first and fall back, because some gpus are stuck in the past
+	private static readonly FeatureLevel[] FeatureLevels =
+	{
+		FeatureLevel.Level_11_1, FeatureLevel.Level_11_0,
+		FeatureLevel.Level_10_1, FeatureLevel.Level_10_0,
+		FeatureLevel.Level_9_3, FeatureLevel.Level_9_2, FeatureLevel.Level_9_1,
+	};
 
-    private readonly IDXGIFactory1? _factory;
-    private readonly List<OutputSlot> _slots = new();
+	private readonly IDXGIFactory1? _factory;
+	private readonly List<OutputSlot> _slots = new();
 
-    /// <summary>
-    /// Holds the capture state for a single monitor: its D3D11 device, duplication object and staging texture.
-    /// </summary>
-    private sealed class OutputSlot : IDisposable
-    {
-        public required MonitorInfo Info;
-        public required IDXGIAdapter1 Adapter;
-        public required IDXGIOutput Output;
-        public required IDXGIOutput1 Output1;
-        public ID3D11Device? Device;
-        public ID3D11DeviceContext? Context;
-        public IDXGIOutputDuplication? Duplication;
-        public ID3D11Texture2D? Staging;
-        public CapturedFrame? LastFrame;
+	/// <summary>
+	/// Holds the capture state for a single monitor: its D3D11 device, duplication object and staging texture.
+	/// </summary>
+	private sealed class OutputSlot : IDisposable
+	{
+		public required MonitorInfo Info;
+		public required IDXGIAdapter1 Adapter;
+		public required IDXGIOutput Output;
+		public required IDXGIOutput1 Output1;
+		public ID3D11Device? Device;
+		public ID3D11DeviceContext? Context;
+		public IDXGIOutputDuplication? Duplication;
+		public ID3D11Texture2D? Staging;
+		public CapturedFrame? LastFrame;
 
-        public void Dispose()
-        {
-            Duplication?.Dispose();
-            Staging?.Dispose();
-            Context?.Dispose();
-            Device?.Dispose();
-            Output1.Dispose();
-            Output.Dispose();
-            Adapter.Dispose();
-        }
-    }
+		public void Dispose()
+		{
+			Duplication?.Dispose();
+			Staging?.Dispose();
+			Context?.Dispose();
+			Device?.Dispose();
+			Output1.Dispose();
+			Output.Dispose();
+			Adapter.Dispose();
+		}
+	}
 
-    public IReadOnlyList<MonitorInfo> Monitors => _slots.Select(s => s.Info).ToList();
+	public IReadOnlyList<MonitorInfo> Monitors => _slots.Select(s => s.Info).ToList();
 
-    public DxgiScreenCapture()
-    {
-        DXGI.CreateDXGIFactory1(out _factory);
-        EnumerateOutputs();
-    }
+	public DxgiScreenCapture()
+	{
+		DXGI.CreateDXGIFactory1(out _factory);
+		EnumerateOutputs();
+	}
 
-    // walk every adapter and output, keep only the ones actually attached to the desktop
-    private void EnumerateOutputs()
-    {
-        if(_factory is null) return;
+	// walk every adapter and output, keep only the ones actually attached to the desktop
+	private void EnumerateOutputs()
+	{
+		if (_factory is null) return;
 
-        int i = 0;
-        for(uint a = 0; ; a++)
-        {
-            IDXGIAdapter1 adapter;
-            _factory.EnumAdapters1(a, out adapter);
-            if(adapter is null) break;
+		int i = 0;
+		for (uint a = 0; ; a++)
+		{
+			IDXGIAdapter1 adapter;
+			_factory.EnumAdapters1(a, out adapter);
+			if (adapter is null) break;
 
-            bool used = false;
-            for(uint o = 0; ; o++)
-            {
-                IDXGIOutput output;
-                adapter.EnumOutputs(o, out output);
-                if(output is null) break;
+			bool used = false;
+			for (uint o = 0; ; o++)
+			{
+				IDXGIOutput output;
+				adapter.EnumOutputs(o, out output);
+				if (output is null) break;
 
-                OutputDescription desc = output.Description;
-                if (!desc.AttachedToDesktop)
-                {
-                    output.Dispose();
-                    continue;
-                }
+				OutputDescription desc = output.Description;
+				if (!desc.AttachedToDesktop)
+				{
+					output.Dispose();
+					continue;
+				}
 
-                int w = desc.DesktopCoordinates.Right - desc.DesktopCoordinates.Left;
-                int h = desc.DesktopCoordinates.Bottom - desc.DesktopCoordinates.Top;
-                
-                _slots.Add(new OutputSlot
-                {
-                    Info = new MonitorInfo(
-                        i++,
-                        desc.DeviceName,
-                        desc.DesktopCoordinates.Left,
-                        desc.DesktopCoordinates.Top,
-                        w,
-                        h,
-                        desc.DesktopCoordinates.Left == 0
-                            && desc.DesktopCoordinates.Top == 0),
-                    Adapter = adapter,
-                    Output = output,
-                    Output1 = output.QueryInterface<IDXGIOutput1>(),
-                });
-                used = true;
-            }
+				int w = desc.DesktopCoordinates.Right - desc.DesktopCoordinates.Left;
+				int h = desc.DesktopCoordinates.Bottom - desc.DesktopCoordinates.Top;
 
-            if(!used) adapter.Dispose();
-        }
-    }
+				_slots.Add(new OutputSlot
+				{
+					Info = new MonitorInfo(
+						i++,
+						desc.DeviceName,
+						desc.DesktopCoordinates.Left,
+						desc.DesktopCoordinates.Top,
+						w,
+						h,
+						desc.DesktopCoordinates.Left == 0
+							&& desc.DesktopCoordinates.Top == 0),
+					Adapter = adapter,
+					Output = output,
+					Output1 = output.QueryInterface<IDXGIOutput1>(),
+				});
+				used = true;
+			}
 
-    // set up the d3d device and duplication lazily, no point doing it for monitors nobody looks at
-    private static void EnsureReady(OutputSlot slot)
-    {
-        if(slot.Duplication is not null) return;
+			if (!used) adapter.Dispose();
+		}
+	}
 
-        D3D11.D3D11CreateDevice(
-            slot.Adapter,
-            DriverType.Unknown,
-            DeviceCreationFlags.BgraSupport,
-            FeatureLevels,
-            out ID3D11Device? device,
-            out ID3D11DeviceContext? context
-        );
+	// set up the d3d device and duplication lazily, no point doing it for monitors nobody looks at
+	private static void EnsureReady(OutputSlot slot)
+	{
+		if (slot.Duplication is not null) return;
 
-        if(device is null || context is null)
-            throw new InvalidOperationException($"D3D11 device creation failed for {slot.Info.DeviceName}");
+		D3D11.D3D11CreateDevice(
+			slot.Adapter,
+			DriverType.Unknown,
+			DeviceCreationFlags.BgraSupport,
+			FeatureLevels,
+			out ID3D11Device? device,
+			out ID3D11DeviceContext? context
+		);
 
-        slot.Device = device;
-        slot.Context = context;
-        slot.Duplication = slot.Output1.DuplicateOutput(device);
+		if (device is null || context is null)
+			throw new InvalidOperationException($"D3D11 device creation failed for {slot.Info.DeviceName}");
 
-        // rotated monitors are a whole separate headache, not touching that yet
-        if(slot.Duplication.Description.Rotation != ModeRotation.Identity)
-            throw new NotSupportedException($"Rotation {slot.Duplication.Description.Rotation} is not supported yet.");
+		slot.Device = device;
+		slot.Context = context;
+		slot.Duplication = slot.Output1.DuplicateOutput(device);
 
-        slot.Staging = device.CreateTexture2D(new Texture2DDescription
-        {
-            Width = (uint)slot.Info.Width,
-            Height = (uint)slot.Info.Height,
-            MipLevels = 1,
-            ArraySize = 1,
-            Format = Format.B8G8R8A8_UNorm,
-            SampleDescription = { Count = 1, Quality = 0 },
-            Usage = ResourceUsage.Staging,
-            BindFlags = BindFlags.None,
-            CPUAccessFlags = CpuAccessFlags.Read,
-            MiscFlags = ResourceOptionFlags.None,
-        });
-    }
+		// rotated monitors are a whole separate headache, not touching that yet
+		if (slot.Duplication.Description.Rotation != ModeRotation.Identity)
+			throw new NotSupportedException($"Rotation {slot.Duplication.Description.Rotation} is not supported yet.");
 
-    // grab a frame, and if dxgi lost the duplication, rebuild it and try once more
-    public CapturedFrame? CaptureAsync(int monitorIndex, int timeoutMs)
-    {
-        OutputSlot slot = _slots[monitorIndex];
+		slot.Staging = device.CreateTexture2D(new Texture2DDescription
+		{
+			Width = (uint)slot.Info.Width,
+			Height = (uint)slot.Info.Height,
+			MipLevels = 1,
+			ArraySize = 1,
+			Format = Format.B8G8R8A8_UNorm,
+			SampleDescription = { Count = 1, Quality = 0 },
+			Usage = ResourceUsage.Staging,
+			BindFlags = BindFlags.None,
+			CPUAccessFlags = CpuAccessFlags.Read,
+			MiscFlags = ResourceOptionFlags.None,
+		});
+	}
 
-        try
-        {
-            EnsureReady(slot);
-            return CaptureOnce(slot, monitorIndex, timeoutMs, true);
-        }
-        catch(SharpGen.Runtime.SharpGenException ex) when (ex.HResult == ACCESS_LOST)
-        {
-            Recreate(slot);
-            return CaptureOnce(slot, monitorIndex, timeoutMs, true);
-        }
-    }
+	// grab a frame, and if dxgi lost the duplication, rebuild it and try once more
+	public CapturedFrame? CaptureAsync(int monitorIndex, int timeoutMs)
+	{
+		OutputSlot slot = _slots[monitorIndex];
 
-    private static CapturedFrame? CaptureOnce(OutputSlot slot, int monitorIndex, int timeoutMs, bool retry)
-    {
-        EnsureReady(slot);
-        IDXGIOutputDuplication dup = slot.Duplication!;
-        long deadline = Environment.TickCount64 + timeoutMs;
+		try
+		{
+			EnsureReady(slot);
+			return CaptureOnce(slot, monitorIndex, timeoutMs, true);
+		}
+		catch (SharpGen.Runtime.SharpGenException ex) when (ex.HResult == ACCESS_LOST)
+		{
+			Recreate(slot);
+			return CaptureOnce(slot, monitorIndex, timeoutMs, true);
+		}
+	}
 
-        // keep asking until we get a fresh frame or the clock runs out
-        while(true)
-        {
-            int remaining = (int)(deadline - Environment.TickCount64);
-            if(remaining < 0) remaining = 0;
+	private static CapturedFrame? CaptureOnce(OutputSlot slot, int monitorIndex, int timeoutMs, bool retry)
+	{
+		EnsureReady(slot);
+		IDXGIOutputDuplication dup = slot.Duplication!;
+		long deadline = Environment.TickCount64 + timeoutMs;
 
-            SharpGen.Runtime.Result result = dup.AcquireNextFrame((uint)remaining, out OutduplFrameInfo info, out IDXGIResource? resource);
+		// keep asking until we get a fresh frame or the clock runs out
+		while (true)
+		{
+			int remaining = (int)(deadline - Environment.TickCount64);
+			if (remaining < 0) remaining = 0;
 
-            if(result == Vortice.DXGI.ResultCode.WaitTimeout)
-                return null;
+			SharpGen.Runtime.Result result = dup.AcquireNextFrame((uint)remaining, out OutduplFrameInfo info, out IDXGIResource? resource);
 
-            if(result == Vortice.DXGI.ResultCode.AccessLost)
-            {
-                if(!retry) return null;
-                Recreate(slot);
-                return CaptureOnce(slot, monitorIndex, timeoutMs, false);
-            }
+			if (result == Vortice.DXGI.ResultCode.WaitTimeout)
+				return null;
 
-            result.CheckError();
-            if(resource is null)
-                return null;
+			if (result == Vortice.DXGI.ResultCode.AccessLost)
+			{
+				if (!retry) return null;
+				Recreate(slot);
+				return CaptureOnce(slot, monitorIndex, timeoutMs, false);
+			}
 
-            try
-            {
-                // no new frame since last time, hand back the old one so the viewer isn't staring at black
-                if(info.LastPresentTime == 0)
-                {
-                    if(slot.LastFrame is not null)
-                        return slot.LastFrame;
+			result.CheckError();
+			if (resource is null)
+				return null;
 
-                    if(Environment.TickCount64 >= deadline)
-                        return null;
+			try
+			{
+				// no new frame since last time, hand back the old one so the viewer isn't staring at black
+				if (info.LastPresentTime == 0)
+				{
+					if (slot.LastFrame is not null)
+						return slot.LastFrame;
 
-                    continue;
-                }
+					if (Environment.TickCount64 >= deadline)
+						return null;
 
-                using ID3D11Texture2D desktop = resource.QueryInterface<ID3D11Texture2D>();
-                Texture2DDescription dd = desktop.Description;
-                Util.WriteLineVerbose($"[capture] {dd.Width}x{dd.Height} {dd.Format} lastPresent={info.LastPresentTime} accum={info.AccumulatedFrames} masked={info.ProtectedContentMaskedOut}");
+					continue;
+				}
 
-                // we only know how to deal with bgra, everything else is someone else's problem
-                if(dd.Format != Format.B8G8R8A8_UNorm)
-                {
-                    Console.WriteLine($"[capture] unsupported desktop format {dd.Format} {dd.Width}x{dd.Height}");
-                    return null;
-                }
+				using ID3D11Texture2D desktop = resource.QueryInterface<ID3D11Texture2D>();
+				Texture2DDescription dd = desktop.Description;
+				Util.WriteLineVerbose($"[capture] {dd.Width}x{dd.Height} {dd.Format} lastPresent={info.LastPresentTime} accum={info.AccumulatedFrames} masked={info.ProtectedContentMaskedOut}");
 
-                if(slot.Staging is null ||
-                slot.Staging.Description.Width  != dd.Width ||
-                slot.Staging.Description.Height != dd.Height ||
-                slot.Staging.Description.Format != dd.Format)
-                {
-                    slot.Staging?.Dispose();
-                    slot.Staging = slot.Device!.CreateTexture2D(new Texture2DDescription
-                    {
-                        Width = dd.Width, Height = dd.Height,
-                        MipLevels = 1, ArraySize = 1, Format = dd.Format,
-                        SampleDescription = { Count = 1, Quality = 0 },
-                        Usage = ResourceUsage.Staging, BindFlags = BindFlags.None,
-                        CPUAccessFlags = CpuAccessFlags.Read,
-                        MiscFlags = ResourceOptionFlags.None,
-                    });
-                }
+				// we only know how to deal with bgra, everything else is someone else's problem
+				if (dd.Format != Format.B8G8R8A8_UNorm)
+				{
+					Console.WriteLine($"[capture] unsupported desktop format {dd.Format} {dd.Width}x{dd.Height}");
+					return null;
+				}
 
-                // the desktop texture lives on the gpu, so copy it into a staging texture we can actually read
-                slot.Context!.CopyResource(slot.Staging, desktop);
+				if (slot.Staging is null ||
+				slot.Staging.Description.Width != dd.Width ||
+				slot.Staging.Description.Height != dd.Height ||
+				slot.Staging.Description.Format != dd.Format)
+				{
+					slot.Staging?.Dispose();
+					slot.Staging = slot.Device!.CreateTexture2D(new Texture2DDescription
+					{
+						Width = dd.Width,
+						Height = dd.Height,
+						MipLevels = 1,
+						ArraySize = 1,
+						Format = dd.Format,
+						SampleDescription = { Count = 1, Quality = 0 },
+						Usage = ResourceUsage.Staging,
+						BindFlags = BindFlags.None,
+						CPUAccessFlags = CpuAccessFlags.Read,
+						MiscFlags = ResourceOptionFlags.None,
+					});
+				}
 
-                MappedSubresource map = slot.Context.Map(slot.Staging!, 0, MapMode.Read);
-                try
-                {
-                    int stride = (int)dd.Width * 4;
-                    byte[] pixels = new byte[stride * (int)dd.Height];
-                    // copy row by row because the gpu pads each row and our buffer doesn't
-                    for(int y = 0; y < (int)dd.Height; y++)
-                        Marshal.Copy(IntPtr.Add(map.DataPointer, y * (int)map.RowPitch), pixels, y * stride, stride);
+				// the desktop texture lives on the gpu, so copy it into a staging texture we can actually read
+				slot.Context!.CopyResource(slot.Staging, desktop);
 
-                    CapturedFrame frame = new((int)dd.Width, (int)dd.Height, stride, pixels, monitorIndex);
-                    slot.LastFrame = frame;
-                    return frame;
-                }
-                finally { slot.Context.Unmap(slot.Staging!, 0); }
-            }
-            finally
-            {
-                dup.ReleaseFrame();
-            }
-        }
-    }
+				MappedSubresource map = slot.Context.Map(slot.Staging!, 0, MapMode.Read);
+				try
+				{
+					int stride = (int)dd.Width * 4;
+					byte[] pixels = new byte[stride * (int)dd.Height];
+					// copy row by row because the gpu pads each row and our buffer doesn't
+					for (int y = 0; y < (int)dd.Height; y++)
+						Marshal.Copy(IntPtr.Add(map.DataPointer, y * (int)map.RowPitch), pixels, y * stride, stride);
 
-    // tear everything down so the next capture rebuilds it from scratch
-    private static void Recreate(OutputSlot slot)
-    {
-        slot.Duplication?.Dispose();
-        slot.Duplication = null;
-        slot.Staging?.Dispose();
-        slot.Staging = null;
-        slot.LastFrame = null;
-        slot.Context?.Dispose();
-        slot.Context = null;
-        slot.Device?.Dispose();
-        slot.Device = null;
-    }
+					CapturedFrame frame = new((int)dd.Width, (int)dd.Height, stride, pixels, monitorIndex);
+					slot.LastFrame = frame;
+					return frame;
+				}
+				finally { slot.Context.Unmap(slot.Staging!, 0); }
+			}
+			finally
+			{
+				dup.ReleaseFrame();
+			}
+		}
+	}
 
-    public void Dispose()
-    {
-        foreach(OutputSlot s in _slots) s.Dispose();
-        _factory?.Dispose();
-    }
+	// tear everything down so the next capture rebuilds it from scratch
+	private static void Recreate(OutputSlot slot)
+	{
+		slot.Duplication?.Dispose();
+		slot.Duplication = null;
+		slot.Staging?.Dispose();
+		slot.Staging = null;
+		slot.LastFrame = null;
+		slot.Context?.Dispose();
+		slot.Context = null;
+		slot.Device?.Dispose();
+		slot.Device = null;
+	}
+
+	public void Dispose()
+	{
+		foreach (OutputSlot s in _slots) s.Dispose();
+		_factory?.Dispose();
+	}
 }

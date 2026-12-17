@@ -12,127 +12,130 @@ namespace DeskLink.Host.Session;
 
 internal static class ViewerSession
 {
-    public static async Task RunAsync(
-        TcpListener listener,
-        X509Certificate2 certificate,
-        string pin,
-        CancellationToken ct)
-    {
-        using TcpClient client = await listener.AcceptTcpClientAsync(ct);
-        client.NoDelay = true;
-        Console.WriteLine("Viewer conectado!");
-        await using NetworkStream networkStream = client.GetStream();
-        await using SslStream stream = new(networkStream);
-        
-        try
-        {
-            await stream.AuthenticateAsServerAsync(
-                new SslServerAuthenticationOptions
-                {
-                    ServerCertificate = certificate,
-                    
-                    EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
-                    
-                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck
-                }
-            );
-            
-            Console.WriteLine("TLS established.");
-            Console.WriteLine();
-        }
-        catch(Exception ex) when (ex is AuthenticationException or IOException)
-        {
-            Console.WriteLine($"TLS authentication failed: {ex.Message}");
-            return;
-        }
+	public static async Task RunAsync(
+		TcpListener listener,
+		X509Certificate2 certificate,
+		string pin,
+		CancellationToken ct)
+	{
+		using TcpClient client = await listener.AcceptTcpClientAsync(ct);
+		client.NoDelay = true;
+		Console.WriteLine("Viewer conectado!");
+		await using NetworkStream networkStream = client.GetStream();
+		await using SslStream stream = new(networkStream);
 
-        // send a random challenge plus our cert hash, the viewer has to prove it knows the pin
-        byte[] challenge = RandomNumberGenerator.GetBytes(32);
-        byte[] certHash = SHA256.HashData(certificate.RawData);
-        
-        byte[] payload = new byte[64];
-        certHash.CopyTo(payload, 0);
-        challenge.CopyTo(payload, 32);
+		try
+		{
+			await stream.AuthenticateAsServerAsync(
+				new SslServerAuthenticationOptions
+				{
+					ServerCertificate = certificate,
 
-        await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, payload);
-        Console.WriteLine("Auth challenge sent.");
-        
-        byte[] expectedResponse = AuthenticationUtil.ComputePinProof(pin, challenge, certHash);
-        bool authenticated = false;
+					EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
 
-        // only 5 tries, with a delay, so brute forcing the pin isn't free
-        for(int attempt = 1; attempt <= 5; attempt++)
-        {
-            Message response = await MessageReader.ReadAsync(stream);
-            if(response.Header.Type != MessageType.AuthResponse)
-            {
-                Console.WriteLine($"Unexpected message. Expected {MessageType.AuthResponse}.");
-                return;
-            }
-            
-            if(response.Payload.Length != expectedResponse.Length)
-            {
-                Console.WriteLine("Invalid authentication response.");
-                continue;
-            }
-            
-            // constant time compare so we don't leak the answer through timing
-            if(CryptographicOperations.FixedTimeEquals(response.Payload, expectedResponse))
-            {
-                authenticated = true;
-                break;
-            }
-            
-            Console.WriteLine($"Invalid PIN attempt {attempt}/5.");
-            
-            await MessageWriter.WriteAsync(
-                stream,
-                MessageType.AuthFailure,
-                Encoding.UTF8.GetBytes("Invalid PIN.")
-            );
-            
-            await Task.Delay(500);
-        }
+					CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+				}
+			);
 
-        CryptographicOperations.ZeroMemory(expectedResponse);
+			Console.WriteLine("TLS established.");
+			Console.WriteLine();
+		}
+		catch (Exception ex) when (ex is AuthenticationException or IOException)
+		{
+			Console.WriteLine($"TLS authentication failed: {ex.Message}");
+			return;
+		}
 
-        if(!authenticated)
-        {
-            Console.WriteLine("Authentication failed.");
-            return;
-        }
+		// send a random challenge plus our cert hash, the viewer has to prove it knows the pin
+		byte[] challenge = RandomNumberGenerator.GetBytes(32);
+		byte[] certHash = SHA256.HashData(certificate.RawData);
 
-        Console.WriteLine("Successful authentication.");
+		byte[] payload = new byte[64];
+		certHash.CopyTo(payload, 0);
+		challenge.CopyTo(payload, 32);
 
-        await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."), ct);
+		await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, payload);
+		Console.WriteLine("Auth challenge sent.");
 
-        await SendFramesAsync(stream, ct);
-    }
+		byte[] expectedResponse = AuthenticationUtil.ComputePinProof(pin, challenge, certHash);
+		bool authenticated = false;
 
-    private static async Task SendFramesAsync(SslStream stream, CancellationToken ct)
-    {
-        using DxgiScreenCapture capture = new();
-        using JpegFrameEncoder encoder = new(80);
+		// only 5 tries, with a delay, so brute forcing the pin isn't free
+		for (int attempt = 1; attempt <= 5; attempt++)
+		{
+			Message response = await MessageReader.ReadAsync(stream);
+			if (response.Header.Type != MessageType.AuthResponse)
+			{
+				Console.WriteLine($"Unexpected message. Expected {MessageType.AuthResponse}.");
+				return;
+			}
 
-        byte[] encodedBuffer = new byte[ProtocolConstants.MaxPayloadSize]; // TODO: change later
-        CapturedFrame? lastSent = null;
+			if (response.Payload.Length != expectedResponse.Length)
+			{
+				Console.WriteLine("Invalid authentication response.");
+				continue;
+			}
 
-        while (!ct.IsCancellationRequested)
-        {
-            CapturedFrame? frame = capture.CaptureAsync(0, 1000);
+			// constant time compare so we don't leak the answer through timing
+			if (CryptographicOperations.FixedTimeEquals(response.Payload, expectedResponse))
+			{
+				authenticated = true;
+				break;
+			}
 
-            if(frame is null || ReferenceEquals(frame, lastSent))
-            {
-                await Task.Delay(15, ct);
-                continue;
-            }
+			Console.WriteLine($"Invalid PIN attempt {attempt}/5.");
 
-            int length = encoder.Encode(frame, encodedBuffer);
+			await MessageWriter.WriteAsync(
+				stream,
+				MessageType.AuthFailure,
+				Encoding.UTF8.GetBytes("Invalid PIN.")
+			);
 
-            // TODO: uncomment this when it's done
-            // await FrameMessageWriter.WriteAsync(stream, frame, encodedBuffer.AsMemory(0, length), ct);
+			await Task.Delay(500);
+		}
 
-            lastSent = frame;
-        }
-    }
+		CryptographicOperations.ZeroMemory(expectedResponse);
+
+		if (!authenticated)
+		{
+			Console.WriteLine("Authentication failed.");
+			return;
+		}
+
+		Console.WriteLine("Successful authentication.");
+
+		await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."), ct);
+
+		await SendFramesAsync(stream, ct);
+	}
+
+	private static async Task SendFramesAsync(SslStream stream, CancellationToken ct)
+	{
+		using DxgiScreenCapture capture = new();
+		using JpegFrameEncoder encoder = new(80);
+
+		MonitorInfo monitor = capture.Monitors[0];
+		int protocolCap = (int)ProtocolConstants.MaxPayloadSize - ProtocolConstants.FramePrefixSize;
+		long rawBound = (long)monitor.Width * monitor.Height * 4 + 65536;
+
+		byte[] encodedBuffer = new byte[(int)Math.Min(rawBound, protocolCap)];
+		CapturedFrame? lastSent = null;
+
+		while (!ct.IsCancellationRequested)
+		{
+			CapturedFrame? frame = capture.CaptureAsync(0, 1000);
+
+			if (frame is null || ReferenceEquals(frame, lastSent))
+			{
+				await Task.Delay(15, ct);
+				continue;
+			}
+
+			int length = encoder.Encode(frame, encodedBuffer);
+
+			await MessageWriter.WriteFrameAsync(stream, frame, encodedBuffer.AsMemory(0, length), ct);
+
+			lastSent = frame;
+		}
+	}
 }

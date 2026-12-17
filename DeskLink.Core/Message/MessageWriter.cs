@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Net.Security;
+using DeskLink.Core.Capture;
 
 namespace DeskLink.Core;
 
@@ -12,9 +14,9 @@ public static class MessageWriter
 		CancellationToken cancellationToken = default)
 	{
 		// if the payload is bigger than the max allowed, don't even try
-		if(payload.Length > ProtocolConstants.MaxPayloadSize)
+		if (payload.Length > ProtocolConstants.MaxPayloadSize)
 			throw new InvalidOperationException("Payload is too large.");
-		
+
 		int totalLength = ProtocolConstants.HeaderSize + payload.Length;
 		byte[] buffer = ArrayPool<byte>.Shared.Rent(totalLength);
 
@@ -38,5 +40,10 @@ public static class MessageWriter
 		header[2] = ProtocolConstants.Version;
 		header[3] = (byte)type;
 		BinaryPrimitives.WriteUInt32BigEndian(header[4..8], payloadLength);
+	}
+
+	public static async Task WriteFrameAsync(SslStream stream, CapturedFrame frame, Memory<byte> memory, CancellationToken ct)
+	{
+
 	}
 }

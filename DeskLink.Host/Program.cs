@@ -18,7 +18,7 @@ CoreOptions.init(args);
 HostOptions.init(args);
 
 // little side modes for testing capture and encoding without the whole network dance
-if(HostOptions.CaptureTest)
+if (HostOptions.CaptureTest)
 {
 	CaptureTest.Run();
 	return;
@@ -59,16 +59,16 @@ Console.WriteLine("Waiting for a viewer...");
 
 using CancellationTokenSource cts = new();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-while(!cts.IsCancellationRequested)
+while (!cts.IsCancellationRequested)
 {
 	try
 	{
 		await ViewerSession.RunAsync(listener, certificate, pin, cts.Token);
 	}
-	catch(Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
+	catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
 	{
 		Console.WriteLine($"Viewer disconnected: {ex.Message}");
-		if(ex is OperationCanceledException)
+		if (ex is OperationCanceledException)
 			break;
 	}
 }

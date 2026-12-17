@@ -6,11 +6,11 @@ using System.Security.Cryptography.X509Certificates;
 using DeskLink.Core;
 
 string? Host = null;
-while(Host == null)
+while (Host == null)
 {
 	Console.WriteLine("Insert the host's IP: ");
 	string? answer = Console.ReadLine();
-	if(answer == null)
+	if (answer == null)
 	{
 		Console.WriteLine("Empty answer.");
 		continue;
@@ -39,7 +39,7 @@ string? pinnedFingerprint = AuthenticationUtil.LoadPinnedFingerprint(Host);
 bool isFirstConnection = pinnedFingerprint == null;
 string? pendingFingerprint = null;
 
-if(isFirstConnection)
+if (isFirstConnection)
 {
 	Console.WriteLine("First connection -- auto-accepting certificate (TOFU)...");
 }
@@ -52,22 +52,22 @@ await using SslStream stream = new(
 	userCertificateValidationCallback:
 		(_, certificate, _, sslPolicyErrors) =>
 		{
-			if(certificate is not X509Certificate2 certificate2)
+			if (certificate is not X509Certificate2 certificate2)
 				return false;
-			
-			if(DateTime.UtcNow < certificate2.NotBefore.ToUniversalTime() ||
+
+			if (DateTime.UtcNow < certificate2.NotBefore.ToUniversalTime() ||
 				DateTime.UtcNow > certificate2.NotAfter.ToUniversalTime())
 				return false;
-			
+
 			string actualFingerprint = AuthenticationUtil.GetCertificateFingerprint(certificate2);
-			
-			if(isFirstConnection)
+
+			if (isFirstConnection)
 			{
 				// trust on first use, we remember the fingerprint after the user confirms it
 				pendingFingerprint = actualFingerprint;
 				return true;
 			}
-			
+
 			return string.Equals(actualFingerprint, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
 		}
 );
@@ -82,7 +82,7 @@ try
 			CertificateRevocationCheckMode = X509RevocationMode.NoCheck
 		}
 	);
-	
+
 	Console.WriteLine("TLS established.");
 }
 catch (AuthenticationException)
@@ -109,28 +109,28 @@ do
 {
 	Console.WriteLine("Does this match the fingerprint on the host? (y/n): ");
 	string? confirmation = Console.ReadLine();
-	if(confirmation == null || (confirmation.ToLower() != "y" && confirmation.ToLower() != "n"))
+	if (confirmation == null || (confirmation.ToLower() != "y" && confirmation.ToLower() != "n"))
 	{
 		Console.WriteLine("Invalid answer.");
 		continue;
 	}
-	if(confirmation.ToLower() == "n")
+	if (confirmation.ToLower() == "n")
 	{
 		Console.WriteLine("Invalid fingerprint, stopping program.");
-		
-		
+
+
 		return;
 	}
 }
-while(fingerprintConfirmation == null);
+while (fingerprintConfirmation == null);
 
 Message challengeMsg = await MessageReader.ReadAsync(stream);
-if(challengeMsg.Header.Type != MessageType.AuthChallenge)
+if (challengeMsg.Header.Type != MessageType.AuthChallenge)
 {
 	Console.Write("Authentication challenge expected.");
 	return;
 }
-if(challengeMsg.Payload.Length != 64)
+if (challengeMsg.Payload.Length != 64)
 {
 	Console.WriteLine("Invalid authentication length.");
 	return;
@@ -167,19 +167,19 @@ switch (result.Header.Type)
 {
 	case MessageType.AuthSuccess:
 		Console.WriteLine("Auth successful.");
-		
-		if(isFirstConnection)
+
+		if (isFirstConnection)
 		{
 			pinnedFingerprint = pendingFingerprint!;
 			AuthenticationUtil.SavePinnedFingerprint(Host, pinnedFingerprint);
 		}
-		
+
 		break;
-	
+
 	case MessageType.AuthFailure:
 		Console.WriteLine("Failed auth.");
 		return;
-	
+
 	default:
 		Console.WriteLine($"Unexpected response: {result.Header.Type}");
 		return;

@@ -7,22 +7,22 @@ namespace DeskLink.Host.Interop;
 /// </summary>
 internal static partial class NativeMethods
 {
-    // -4 is the magic value for per-monitor v2 dpi awareness. don't ask
-    private static readonly IntPtr PerMonitorAwareV2 = new(-4);
+	// -4 is the magic value for per-monitor v2 dpi awareness. don't ask
+	private static readonly IntPtr PerMonitorAwareV2 = new(-4);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+	[DllImport("user32.dll", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
-    public static void EnablePerMonitorDpiAwareness()
-    {
-        if(SetProcessDpiAwarenessContext(PerMonitorAwareV2))
-            return;
-        
-        int error = Marshal.GetLastWin32Error();
+	public static void EnablePerMonitorDpiAwareness()
+	{
+		if (SetProcessDpiAwarenessContext(PerMonitorAwareV2))
+			return;
 
-        // error 5 means access denied, which usually just means it was already set. not worth complaining about
-        if(error != 5)
-            Console.WriteLine($"[warn] Could not enable per-monitor DPI awareness (Win32 {error})");
-    }
+		int error = Marshal.GetLastWin32Error();
+
+		// error 5 means access denied, which usually just means it was already set. not worth complaining about
+		if (error != 5)
+			Console.WriteLine($"[warn] Could not enable per-monitor DPI awareness (Win32 {error})");
+	}
 }

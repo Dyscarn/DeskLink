@@ -8,17 +8,17 @@ class AuthenticationUtil
 	{
 		byte[] pinKey = SHA256.HashData(Encoding.UTF8.GetBytes(pin));
 		byte[] prefix = "DeskLink/Auth/v1"u8.ToArray();
-		
+
 		byte[] data = new byte[prefix.Length + challenge.Length + serverCertHash.Length];
 		prefix.CopyTo(data, 0);
 		challenge.CopyTo(data.AsSpan(prefix.Length));
 		serverCertHash.CopyTo(data.AsSpan(prefix.Length + challenge.Length));
-		
+
 		byte[] result = HMACSHA256.HashData(pinKey, data);
 		CryptographicOperations.ZeroMemory(pinKey);
 		return result;
 	}
-	
+
 	public static string GetDisplayableFingerprint(byte[] hash)
 	{
 		return Convert
@@ -53,9 +53,9 @@ class AuthenticationUtil
 			"DeskLink",
 			"PinnedHosts"
 		);
-		
+
 		Directory.CreateDirectory(directory);
-		
+
 		byte[] hostHash = SHA256.HashData(Encoding.UTF8.GetBytes(host));
 		string fileName = Convert.ToHexString(hostHash) + ".fingerprint";
 		return Path.Combine(directory, fileName);
@@ -64,23 +64,23 @@ class AuthenticationUtil
 	public static string? LoadPinnedFingerprint(string host)
 	{
 		string path = GetPinFilePath(host);
-		
-		if(!File.Exists(path))
+
+		if (!File.Exists(path))
 			return null;
-		
+
 		string value = File.ReadAllText(path);
-		
-		if(string.IsNullOrWhiteSpace(value))
+
+		if (string.IsNullOrWhiteSpace(value))
 			return null;
-		
+
 		return NormalizeFingerprint(value);
 	}
 
 	public static void SavePinnedFingerprint(string host, string fingerprint)
 	{
-		if(string.IsNullOrEmpty(fingerprint))
+		if (string.IsNullOrEmpty(fingerprint))
 			return;
-		
+
 		string path = GetPinFilePath(host);
 		File.WriteAllText(path, NormalizeFingerprint(fingerprint));
 	}
