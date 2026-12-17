@@ -57,8 +57,8 @@ internal static class CursorCompositor
 		CursorOverlay cursor,
 		int left,
 		int top,
-		int bottom,
 		int right,
+		int bottom,
 		int rowStride)
 	{
 		ReadOnlySpan<byte> source = cursor.Pixels;
@@ -89,7 +89,7 @@ internal static class CursorCompositor
 					
 					destination[dx] = (byte)((source[sx] * alpha + destination[dx] * inverse + 127) / 255);
 					destination[dx + 1] = (byte)((source[sx + 1] * alpha + destination[dx + 1] * inverse + 127) / 255);
-					destination[dx + 2] = (byte)((source[sx + 2] * alpha + destination[sx + 2] * inverse + 127) / 255);
+					destination[dx + 2] = (byte)((source[sx + 2] * alpha + destination[dx + 2] * inverse + 127) / 255);
 				}
 				
 				destination[dx + 3] = 255;
@@ -102,8 +102,8 @@ internal static class CursorCompositor
 		CursorOverlay cursor,
 		int left,
 		int top,
-		int bottom,
 		int right,
+		int bottom,
 		int rowStride)
 	{
 		ReadOnlySpan<byte> source = cursor.Pixels;
