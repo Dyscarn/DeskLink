@@ -9,5 +9,5 @@ public static class ProtocolConstants
 	// 10 mb is plenty for a jpeg frame, anything bigger is probably an attack
 	public const uint MAX_PAYLOAD_SIZE = 10 * 1024 * 1024;
 	public const int NET_PORT = 5000;
-	public const int FramePrefixSize = 16;
+	public const int FRAME_PREFIX_SIZE = 16;
 }

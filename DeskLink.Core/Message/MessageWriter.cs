@@ -44,7 +44,7 @@ public static class MessageWriter
 
 	public static Task WriteFrameAsync(SslStream stream, CapturedFrame frame, ReadOnlySpan<byte> encoded, CancellationToken ct)
 	{
-		int payloadLength = ProtocolConstants.FramePrefixSize + encoded.Length;
+		int payloadLength = ProtocolConstants.FRAME_PREFIX_SIZE + encoded.Length;
 		if((uint)payloadLength > ProtocolConstants.MAX_PAYLOAD_SIZE)
 			throw new InvalidOperationException("Payload is too large.");
 		
@@ -63,7 +63,7 @@ public static class MessageWriter
 			BinaryPrimitives.WriteUInt32BigEndian(payload[4..8], (uint)frame.Width);
 			BinaryPrimitives.WriteUInt32BigEndian(payload[8..12], (uint)frame.Height);
 			BinaryPrimitives.WriteUInt32BigEndian(payload[12..16], (uint)encoded.Length);
-			encoded.CopyTo(payload[ProtocolConstants.FramePrefixSize..]);
+			encoded.CopyTo(payload[ProtocolConstants.FRAME_PREFIX_SIZE..]);
 			
 			return WriteAndReturnAsync(stream, buffer, totalLength, ct);
 		}

@@ -30,7 +30,7 @@ internal static class FrameReceiver
 			}
 			
 			byte[] payload = message.Payload;
-			const int prefix = ProtocolConstants.FramePrefixSize;
+			const int prefix = ProtocolConstants.FRAME_PREFIX_SIZE;
 			
 			if(payload.Length < prefix)
 				throw new InvalidDataException("Malformed frame: payload shorter than prefix.");
