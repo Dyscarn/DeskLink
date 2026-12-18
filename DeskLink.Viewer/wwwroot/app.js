@@ -4,6 +4,7 @@ const statusEl = document.getElementById("status");
 const statsEl = document.getElementById("stats");
 const placeholder = document.getElementById("placeholder");
 const monitorEl = document.getElementById("monitor");
+const keyboardSink = document.getElementById("keyboard-sink");
 
 const WHEEL_DELTA = 120;
 
@@ -108,6 +109,8 @@ function decodeJpeg(data) {
 
 const pressedButtons = new Set();
 const pressedKeys = new Map();
+let composing = false;
+let deadKeyPending = false;
 
 let pendingMove = null;
 let moveFrame = 0;
@@ -167,8 +170,8 @@ function sendControl(message) {
 	return true;
 }
 
-function isCanvasFocused() {
-	return document.activeElement === canvas;
+function isKeyboardFocused() {
+	return document.activeElement === keyboardSink;
 }
 
 function getMonitorPoint(event) {
@@ -259,6 +262,9 @@ function releaseAllInputs() {
 	pendingMove = null;
 	wheelVertical = 0;
 	wheelHorizontal = 0;
+	composing = false;
+	deadKeyPending = false;
+	keyboardSink.value = "";
 
 	releaseAllButtons();
 	releaseAllKeys();
@@ -289,7 +295,7 @@ canvas.addEventListener("pointermove", (event) => {
 });
 
 canvas.addEventListener("pointerdown", (event) => {
-	canvas.focus();
+	keyboardSink.focus({ preventScroll: true });
 	event.preventDefault();
 
 	const button = mapButton(event.button);
@@ -338,8 +344,105 @@ canvas.addEventListener("wheel", (event) => {
 	accumulateWheel(event.deltaX * scale, true);
 }, { passive: false });
 
-canvas.addEventListener("blur", releaseAllInputs);
+keyboardSink.addEventListener("focus", () => {
+	keyboardSink.value = "";
+	composing = false;
+	deadKeyPending = false;
+	canvas.classList.add("focused");
+});
+
+keyboardSink.addEventListener("blur", () => {
+	canvas.classList.remove("focused");
+	releaseAllInputs();
+});
+
 window.addEventListener("blur", releaseAllInputs);
+
+document.addEventListener("visibilitychange", () => {
+	if (document.hidden)
+		releaseAllInputs();
+});
+
+keyboardSink.addEventListener("compositionstart", () => {
+	composing = true;
+});
+
+keyboardSink.addEventListener("compositionend", (event) => {
+	composing = false;
+	deadKeyPending = false;
+
+	const text = event.data || keyboardSink.value;
+	keyboardSink.value = "";
+
+	if (text)
+		sendControl({ type: "text", text });
+});
+
+keyboardSink.addEventListener("input", (event) => {
+	deadKeyPending = false;
+
+	if (composing || event.isComposing)
+		return;
+
+	const text = keyboardSink.value;
+	keyboardSink.value = "";
+
+	if (text)
+		sendControl({ type: "text", text });
+});
+
+window.addEventListener("keydown", (event) => {
+	if (!isKeyboardFocused() || event.isComposing || composing)
+		return;
+
+	if (event.key === "Dead") {
+		deadKeyPending = true;
+		// let the browser start dead-key composition in the hidden textarea
+		return;
+	}
+
+	if (event.key === "Process" || event.key === "AltGraph")
+		return;
+
+	const altGraph = event.getModifierState("AltGraph");
+	const shortcut = (event.ctrlKey || event.altKey || event.metaKey) && !altGraph;
+	const singleCharacter = Array.from(event.key).length === 1;
+
+	// Printable characters go through the textarea so the browser applies layout,
+	// dead keys, AltGr, and IME. Space still uses VK_SPACE unless a dead key is
+	// pending, in which case the browser needs it to finish the composition.
+	if (!shortcut && singleCharacter) {
+		if (event.code !== "Space" || deadKeyPending)
+			return;
+	}
+
+	let virtualKey = KEY_MAP[event.code] ?? 0;
+
+	if (shortcut) {
+		const logical = vkFromKey(event.key);
+		if (logical)
+			virtualKey = logical;
+	}
+
+	if (!virtualKey)
+		return;
+
+	event.preventDefault();
+	deadKeyPending = false;
+
+	pressedKeys.set(event.code, virtualKey);
+	sendControl({ type: "key", key: virtualKey, down: true });
+});
+
+window.addEventListener("keyup", (event) => {
+	const virtualKey = pressedKeys.get(event.code);
+	if (virtualKey === undefined)
+		return;
+
+	event.preventDefault();
+	pressedKeys.delete(event.code);
+	sendControl({ type: "key", key: virtualKey, down: false });
+});
 
 document.addEventListener("visibilitychange", () => {
 	if (document.hidden)
@@ -375,88 +478,6 @@ function vkFromKey(key) {
 
 	return CHAR_VK[key] ?? 0;
 }
-
-function isTextKey(event) {
-	if (event.code === "Space")
-		return false;
-
-	if (event.key === "Dead" || event.key === "Process" ||
-		event.key === "Unidentified" || event.key === "AltGraph")
-		return false;
-
-	const chars = Array.from(event.key);
-	if (chars.length !== 1)
-		return false;
-
-	const codePoint = chars[0].codePointAt(0);
-	return codePoint >= 0x20 && codePoint !== 0x7F;
-}
-
-let composing = false;
-
-window.addEventListener("compositionstart", () => {
-	if (isCanvasFocused())
-		composing = true;
-});
-
-window.addEventListener("compositionend", (event) => {
-	if (!composing)
-		return;
-
-	composing = false;
-
-	if (!isCanvasFocused() || !event.data)
-		return;
-
-	sendControl({ type: "text", text: event.data });
-});
-
-window.addEventListener("keydown", (event) => {
-	if (!isCanvasFocused() || event.isComposing || composing)
-		return;
-
-	if (event.key === "Dead" || event.key === "Process" || event.key === "AltGraph") {
-		event.preventDefault();
-		return;
-	}
-
-	// AltGr reports Ctrl+Alt on some platforms, but it is used for characters
-	const altGraph = event.getModifierState("AltGraph");
-	const shortcut = (event.ctrlKey || event.altKey || event.metaKey) && !altGraph;
-
-	if (!shortcut && isTextKey(event)) {
-		event.preventDefault();
-		sendControl({ type: "text", text: event.key });
-		// repeated keydowns keep sending the character, just like typing
-		return;
-	}
-
-	let virtualKey = KEY_MAP[event.code] ?? 0;
-
-	if (shortcut) {
-		const logical = vkFromKey(event.key);
-		if (logical)
-			virtualKey = logical;
-	}
-
-	if (!virtualKey)
-		return;
-
-	event.preventDefault();
-
-	pressedKeys.set(event.code, virtualKey);
-	sendControl({ type: "key", key: virtualKey, down: true });
-});
-
-window.addEventListener("keyup", (event) => {
-	const virtualKey = pressedKeys.get(event.code);
-	if (virtualKey === undefined)
-		return;
-
-	event.preventDefault();
-	pressedKeys.delete(event.code);
-	sendControl({ type: "key", key: virtualKey, down: false });
-});
 
 function connect() {
 	setStatus("Connecting...");
