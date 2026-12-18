@@ -7,6 +7,7 @@ public sealed record HostOptions
 	public static string? BindAddress { get; private set; }
 	public static int TargetFps { get; private set; } = 30;
 	public static int MonitorIndex { get; private set; }
+	public static int UiPort { get; private set; } = 5081;
 
 	public static void init(string[] args)
 	{
@@ -30,6 +31,12 @@ public sealed record HostOptions
 			if(args[i] == "--monitor" && i + 1 < args.Length && int.TryParse(args[++i], out int monitor))
 			{
 				MonitorIndex = Math.Max(0, monitor);
+				continue;
+			}
+			
+			if(args[i] == "--ui-port" && i + 1 < args.Length && int.TryParse(args[++i], out int uiPort))
+			{
+				UiPort = Math.Clamp(uiPort, 1024, 65535);
 				continue;
 			}
 		}

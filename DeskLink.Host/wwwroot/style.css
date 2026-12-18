@@ -1,0 +1,169 @@
+:root {
+	color-scheme: dark;
+	--bg: #0f1115;
+	--panel: #181c23;
+	--border: #2a303b;
+	--text: #e6e9ef;
+	--muted: #9aa3b2;
+	--ok: #4ade80;
+	--warn: #fbbf24;
+	--err: #f87171;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	min-height: 100%;
+	background: var(--bg);
+	color: var(--text);
+	font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+	display: flex;
+	flex-direction: column;
+}
+
+.topbar {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	padding: 0.6rem 1rem;
+	background: var(--panel);
+	border-bottom: 1px solid var(--border);
+}
+
+.brand {
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+
+.status {
+	font-size: 0.85rem;
+	padding: 0.2rem 0.6rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	color: var(--muted);
+}
+
+.status.ok {
+	color: var(--ok);
+	border-color: var(--ok);
+}
+
+.status.warn {
+	color: var(--warn);
+	border-color: var(--warn);
+}
+
+.status.err {
+	color: var(--err);
+	border-color: var(--err);
+}
+
+.stats {
+	margin-left: auto;
+	font-size: 0.85rem;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.layout {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	gap: 1rem;
+	padding: 1rem;
+	width: 100%;
+	max-width: 1100px;
+	margin: 0 auto;
+}
+
+.card {
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 1rem 1.2rem;
+	min-width: 0;
+}
+
+.card h2 {
+	margin: 0 0 0.6rem;
+	font-size: 0.8rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--muted);
+}
+
+.card p {
+	margin: 0;
+}
+
+.pin-card {
+	border-color: var(--ok);
+}
+
+.pin {
+	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-size: 2.2rem;
+	font-weight: 700;
+	letter-spacing: 0.18em;
+	font-variant-numeric: tabular-nums;
+}
+
+.mono {
+	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-size: 0.9rem;
+	overflow-wrap: anywhere;
+}
+
+.card .hint {
+	margin-top: 0.6rem;
+	font-size: 0.8rem;
+	color: var(--muted);
+}
+
+.list {
+	margin: 0.5rem 0 0;
+	padding-left: 1.1rem;
+	font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-size: 0.85rem;
+	color: var(--muted);
+}
+
+.list:empty {
+	display: none;
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 0.35rem 1rem;
+	margin: 0;
+	font-size: 0.9rem;
+}
+
+.facts dt {
+	color: var(--muted);
+}
+
+.facts dd {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.error {
+	border-color: var(--err);
+}
+
+.error h2 {
+	color: var(--err);
+}
+
+.hidden {
+	display: none;
+}

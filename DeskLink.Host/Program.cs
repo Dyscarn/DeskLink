@@ -1,16 +1,15 @@
 ﻿using System.Net;
-using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
+using System.Text.Json;
 using DeskLink.Core;
 using DeskLink.Host;
 using DeskLink.Host.Capture;
 using DeskLink.Host.Interop;
 using DeskLink.Host.Security;
 using DeskLink.Host.Session;
+using HostOptions = DeskLink.Host.HostOptions;
 
 NativeMethods.EnablePerMonitorDpiAwareness();
 
@@ -63,14 +62,54 @@ Console.WriteLine();
 
 Console.WriteLine($"Listening on {listener.LocalEndpoint}");
 
+List<string> reachableAddresses = new();
 if (lanAddress.Equals(IPAddress.Any))
 {
 	Console.WriteLine("Reachable on:");
-	foreach(AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
-		Console.WriteLine($"  {c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})");
+	foreach (AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
+	{
+		string entry = $"{c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})";
+		reachableAddresses.Add(entry);
+		Console.WriteLine($"  {entry}");
+	}
+}
+else
+{
+	reachableAddresses.Add($"{lanAddress}:{ProtocolConstants.NET_PORT}");
 }
 
 Console.WriteLine("Waiting for a viewer...");
+
+HostStatus status = new();
+status.Initialize(pin, fingerprint, listener.LocalEndpoint.ToString() ?? "", reachableAddresses);
+
+WebApplicationBuilder builder = WebApplication.CreateBuilder();
+builder.WebHost.UseUrls($"http://127.0.0.1:{HostOptions.UiPort}");
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+WebApplication app = builder.Build();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+JsonSerializerOptions statusJsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+app.MapGet("/api/status", (HttpContext context) =>
+{
+	context.Response.Headers.CacheControl = "no-store";
+	return Results.Json(status.Snapshot(), statusJsonOptions);
+});
+
+bool uiStarted = false;
+try
+{
+	await app.StartAsync();
+	uiStarted = true;
+	Console.WriteLine($"Host UI: http://127.0.0.1:{HostOptions.UiPort}");
+	Console.WriteLine();
+}
+catch (Exception ex)
+{
+	Console.WriteLine($"[warn] Could not start Host UI on 127.0.0.1:{HostOptions.UiPort}: {ex.Message}");
+}
 
 using CancellationTokenSource cts = new();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
@@ -82,19 +121,40 @@ try
 	{
 		try
 		{
-			await ViewerSession.RunAsync(listener, certificate, pin, cts.Token);
+			await ViewerSession.RunAsync(listener, certificate, pin, status, cts.Token);
 		}
 		catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
 		{
 			Console.WriteLine($"Viewer disconnected: {ex.Message}");
 			if (ex is OperationCanceledException)
 				break;
+
+			status.SetError(ex.Message);
+		}
+		finally
+		{
+			status.ViewerDisconnected();
 		}
 	}
 }
 finally
 {
 	NativeMethods.EndHighResolutionTimers();
+	status.SetStopped();
+
+	if (uiStarted)
+	{
+		try
+		{
+			await app.StopAsync();
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"[warn] Host UI shutdown: {ex.Message}");
+		}
+	}
+
+	await app.DisposeAsync();
 }
 
 listener.Stop();

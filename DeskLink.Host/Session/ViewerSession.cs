@@ -21,10 +21,12 @@ internal static class ViewerSession
 		TcpListener listener,
 		X509Certificate2 certificate,
 		string pin,
+		HostStatus status,
 		CancellationToken ct)
 	{
 		using TcpClient client = await listener.AcceptTcpClientAsync(ct);
 		client.NoDelay = true;
+		status.ViewerConnected(client.Client.RemoteEndPoint?.ToString() ?? "unknown");
 		Console.WriteLine("Viewer conectado!");
 		await using NetworkStream networkStream = client.GetStream();
 		await using SslStream stream = new(networkStream);
@@ -47,7 +49,7 @@ internal static class ViewerSession
 		}
 		catch (Exception ex) when (ex is AuthenticationException or IOException)
 		{
-			Console.WriteLine($"TLS authentication failed: {ex.Message}");
+			status.SetError($"TLS authentication failed: {ex.Message}");
 			return;
 		}
 
@@ -71,13 +73,13 @@ internal static class ViewerSession
 			Message response = await MessageReader.ReadAsync(stream);
 			if (response.Header.Type != MessageType.AuthResponse)
 			{
-				Console.WriteLine($"Unexpected message. Expected {MessageType.AuthResponse}.");
+				status.SetError($"Unexpected message. Expected {MessageType.AuthResponse}.");
 				return;
 			}
 
 			if (response.Payload.Length != expectedResponse.Length)
 			{
-				Console.WriteLine("Invalid authentication response.");
+				status.SetError("Invalid authentication response.");
 				continue;
 			}
 
@@ -103,7 +105,7 @@ internal static class ViewerSession
 
 		if (!authenticated)
 		{
-			Console.WriteLine("Authentication failed.");
+			status.SetError("Authentication failed.");
 			return;
 		}
 
@@ -118,7 +120,7 @@ internal static class ViewerSession
 		IReadOnlyList<MonitorInfo> monitors = capture.Monitors;
 		if(monitors.Count == 0)
 		{
-			Console.WriteLine("No monitors available to capture.");
+			status.SetError("No monitors available to capture.");
 			return;
 		}
 		
@@ -135,6 +137,7 @@ internal static class ViewerSession
 			MonitorInfoCodec.Serialize(monitors, selectedMonitor),
 			ct
 		);
+		status.Authenticated(monitors.Count, selectedMonitor);
 		
 		using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		
@@ -142,6 +145,7 @@ internal static class ViewerSession
 			stream,
 			monitors,
 			injector,
+			status,
 			index => Volatile.Write(ref selectedMonitor, index),
 			sessionCts
 		);
@@ -173,6 +177,7 @@ internal static class ViewerSession
 		SslStream stream,
 		IReadOnlyList<MonitorInfo> monitors,
 		IInputInjector injector,
+		HostStatus status,
 		Action<int> selectMonitor,
 		CancellationTokenSource sessionCts)
 	{
@@ -206,6 +211,7 @@ internal static class ViewerSession
 						
 						Console.WriteLine($"Viewer selected monitor {index}.");
 						selectMonitor(index);
+						status.SelectMonitor(index);
 						break;
 					case MessageType.MouseMove:
 						if(!InputCodec.TryReadMouseMove(
@@ -266,7 +272,7 @@ internal static class ViewerSession
 		}
 		catch(InvalidDataException ex)
 		{
-			Console.WriteLine($"Protocol error: {ex.Message}");
+			status.SetError($"Protocol error: {ex.Message}");
 			sessionCts.Cancel();
 		}
 		finally

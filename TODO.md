@@ -25,9 +25,9 @@
 	- [x] Handling backing up queue (adaptive FPS)
 	- [x] Cursor capture
 	- [x] Multi-monitor support
-- [ ] Phase 2 - Architecture
-	- [ ] Basic UI with ASP.NET
-		- [ ] Host
+- [x] Phase 2 - Architecture
+	- [x] Basic UI with ASP.NET
+		- [x] Host
 		- [x] Viewer
 	- [x] Input injection
 - [ ] Phase 3 - Polish

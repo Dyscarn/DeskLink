@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>DeskLink Host</title>
+		<link rel="stylesheet" href="style.css">
+	</head>
+
+	<body>
+		<header class="topbar">
+			<span class="brand">DeskLink Host</span>
+			<span id="status" class="status" aria-live="polite">Starting...</span>
+			<span id="session-time" class="stats"></span>
+		</header>
+
+		<main class="layout">
+			<section class="card pin-card">
+				<h2>PIN</h2>
+				<p id="pin" class="pin">------</p>
+				<p class="hint">Type this PIN in the Viewer when it connects.</p>
+			</section>
+
+			<section class="card">
+				<h2>Certificate fingerprint</h2>
+				<p id="fingerprint" class="mono">...</p>
+				<p class="hint">Compare this with the Viewer on its first connection.</p>
+			</section>
+
+			<section class="card">
+				<h2>Listening</h2>
+				<p id="listen-address" class="mono">...</p>
+				<ul id="reachable" class="list"></ul>
+			</section>
+
+			<section class="card">
+				<h2>Viewer</h2>
+				<p id="viewer" class="mono">Waiting for a viewer...</p>
+			</section>
+
+			<section class="card">
+				<h2>Session</h2>
+				<dl class="facts">
+					<dt>Monitors</dt>
+					<dd id="monitors">-</dd>
+					<dt>Selected monitor</dt>
+					<dd id="selected-monitor">-</dd>
+					<dt>Max FPS</dt>
+					<dd id="target-fps">-</dd>
+				</dl>
+			</section>
+
+			<section id="error-card" class="card error hidden">
+				<h2>Last error</h2>
+				<p id="error" class="mono"></p>
+			</section>
+		</main>
+
+		<script src="app.js"></script>
+	</body>
+</html>
