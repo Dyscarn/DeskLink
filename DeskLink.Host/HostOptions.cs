@@ -5,7 +5,7 @@ public sealed record HostOptions
 	public static bool CaptureTest { get; private set; }
 	public static bool EncodeTest { get; private set; }
 	public static string? BindAddress { get; private set; }
-	public static int TargetFps { get; private set; } = 30;
+	public static int TargetFps { get; private set; } = 60;
 	public static int MonitorIndex { get; private set; }
 	public static int UiPort { get; private set; } = 5081;
 

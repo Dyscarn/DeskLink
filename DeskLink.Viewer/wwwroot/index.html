@@ -10,9 +10,17 @@
 	<body>
 		<header class="topbar">
 			<span class="brand">DeskLink Viewer</span>
-			<label class="monitor-picker">
+			<label class="picker">
 				Monitor
 				<select id="monitor" disabled></select>
+			</label>
+			<label class="picker" title="Auto: your cursor while moving, Host cursor otherwise">
+				Cursor
+				<select id="cursor-mode">
+					<option value="auto">Auto</option>
+					<option value="Both">Both</option>
+					<option value="host">Host only</option>
+				</select>
 			</label>
 			<span id="status" class="status">Connecting...</span>
 			<span id="stats" class="stats"></span>

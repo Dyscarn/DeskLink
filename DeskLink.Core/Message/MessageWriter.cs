@@ -42,7 +42,7 @@ public static class MessageWriter
 		BinaryPrimitives.WriteUInt32BigEndian(header[4..8], payloadLength);
 	}
 
-	public static Task WriteFrameAsync(SslStream stream, CapturedFrame frame, ReadOnlySpan<byte> encoded, CancellationToken ct)
+	public static Task WriteFrameAsync(SslStream stream, CapturedFrame frame, ReadOnlySpan<byte> encoded, bool cursorVisible, CancellationToken ct)
 	{
 		int payloadLength = ProtocolConstants.FRAME_PREFIX_SIZE + encoded.Length;
 		if((uint)payloadLength > ProtocolConstants.MAX_PAYLOAD_SIZE)
@@ -58,7 +58,7 @@ public static class MessageWriter
 			
 			Span<byte> payload = span[ProtocolConstants.HEADER_SIZE..];
 			payload[0] = (byte)FrameCodec.Jpeg;
-			payload[1] = 0;
+			payload[1] = (byte)(cursorVisible ? 1 : 0);
 			BinaryPrimitives.WriteUInt16BigEndian(payload[2..4], (ushort)frame.MonitorIndex);
 			BinaryPrimitives.WriteUInt32BigEndian(payload[4..8], (uint)frame.Width);
 			BinaryPrimitives.WriteUInt32BigEndian(payload[8..12], (uint)frame.Height);

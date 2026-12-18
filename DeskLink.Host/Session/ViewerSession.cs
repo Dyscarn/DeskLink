@@ -140,11 +140,13 @@ internal static class ViewerSession
 		status.Authenticated(monitors.Count, selectedMonitor);
 		
 		using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		CursorSuppressionState cursorState = new();
 		
 		Task controlTask = ReadControlAsync(
 			stream,
 			monitors,
 			injector,
+			cursorState,
 			status,
 			index => Volatile.Write(ref selectedMonitor, index),
 			sessionCts
@@ -157,6 +159,7 @@ internal static class ViewerSession
 				capture,
 				encoder,
 				() => Volatile.Read(ref selectedMonitor),
+				cursorState,
 				sessionCts.Token
 			);
 		}
@@ -177,6 +180,7 @@ internal static class ViewerSession
 		SslStream stream,
 		IReadOnlyList<MonitorInfo> monitors,
 		IInputInjector injector,
+		CursorSuppressionState cursorState,
 		HostStatus status,
 		Action<int> selectMonitor,
 		CancellationTokenSource sessionCts)
@@ -229,6 +233,7 @@ internal static class ViewerSession
 						int y = Math.Clamp(localY, 0, monitor.Height - 1);
 						
 						injector.MoveMouse(monitor.X + x, monitor.Y + y);
+						cursorState.NotifyViewerMove();
 						break;
 					case MessageType.MouseButton:
 						if(!InputCodec.TryReadMouseButton(message.Payload, out byte button, out bool down))
@@ -254,6 +259,12 @@ internal static class ViewerSession
 						
 						string text = Encoding.UTF8.GetString(message.Payload);
 						injector.Text(text);
+						break;
+					case MessageType.CursorMode:
+						if(message.Payload.Length != 1)
+							break;
+						
+						cursorState.SetSuppressWhileMoving(message.Payload[0] != 0);
 						break;
 					default:
 						Util.WriteLineVerbose($"Ignoring unexpected control message {message.Header.Type}.");
@@ -290,14 +301,17 @@ internal static class ViewerSession
 		return null;
 	}
 
+	const int CURSOR_SUPPRESS_MS = 400;
 	private static async Task SendFramesAsync(
 		SslStream stream,
 		DxgiScreenCapture capture,
 		JpegFrameEncoder encoder,
 		Func<int> getMonitor,
+		CursorSuppressionState cursorState,
 		CancellationToken ct)
 	{
 		CapturedFrame? lastSent = null;
+		bool? lastDrewCursor = null;
 		int activeMonitor = -1;
 		
 		Stopwatch sw = Stopwatch.StartNew();
@@ -324,24 +338,33 @@ internal static class ViewerSession
 				
 				activeMonitor = monitor;
 				lastSent = null;
+				lastDrewCursor = false;
 			}
 			
 			long frameStart = Stopwatch.GetTimestamp();
 			long t0 = sw.ElapsedMilliseconds;
-			CapturedFrame? frame = capture.CaptureAsync(monitor, 1000);
+			int suppressRemaining = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS);
+			int captureTimeout = suppressRemaining > 0 ? Math.Min(1000, suppressRemaining + 1) : 1000;
+			CapturedFrame? frame = capture.CaptureAsync(monitor, captureTimeout);
 			long t1 = sw.ElapsedMilliseconds;
 			
-			if(frame is null || ReferenceEquals(frame, lastSent))
+			bool drawCursor = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS) == 0;
+			bool cursorVisibilityChanged = lastDrewCursor != drawCursor;
+			
+			if(frame is null || (ReferenceEquals(frame, lastSent) && cursorVisibilityChanged))
 			{
 				skipped++;
 				await Task.Delay(15, ct);
 				continue;
 			}
 			
-			using SKData data = encoder.Encode(frame);
+			CapturedFrame encodedFrame = drawCursor ? frame : frame with { Cursor = null };
+			bool hostCursorVisible = drawCursor && frame.Cursor is { Visible: true };
+			
+			using SKData data = encoder.Encode(encodedFrame);
 			long t2 = sw.ElapsedMilliseconds;
 			
-			await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), ct);
+			await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, ct);
 			long t3 = sw.ElapsedMilliseconds;
 			
 			captureMs += t1 - t0;
@@ -349,6 +372,7 @@ internal static class ViewerSession
 			writeMs += t3 - t2;
 			sent++;
 			lastSent = frame;
+			lastDrewCursor = drawCursor;
 			
 			double budgetMs = 1000.0 / targetFps;
 			double elapsedMs = (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency;
@@ -378,6 +402,29 @@ internal static class ViewerSession
 				captureMs = encodeMs = writeMs = 0;
 				lastStats = now;
 			}
+		}
+	}
+	
+	private sealed class CursorSuppressionState
+	{
+		private int _suppressWhileMoving;
+		private long _lastViewerMove;
+		
+		public void SetSuppressWhileMoving(bool suppress) => Volatile.Write(ref _suppressWhileMoving, suppress ? 1 : 0);
+		
+		public void NotifyViewerMove() => Volatile.Write(ref _lastViewerMove, Environment.TickCount64);
+		
+		public int GetSuppressionRemainingMs(int windowMs)
+		{
+			if(Volatile.Read(ref _suppressWhileMoving) == 0)
+				return 0;
+			
+			long last = Volatile.Read(ref _lastViewerMove);
+			if(last == 0)
+				return 0;
+			
+			long elapsed = Environment.TickCount64 - last;
+			return elapsed >= windowMs ? 0 : (int)(windowMs - elapsed);
 		}
 	}
 }

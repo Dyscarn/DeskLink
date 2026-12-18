@@ -31,6 +31,7 @@
 		- [x] Viewer
 	- [x] Input injection
 - [ ] Phase 3 - Polish
+	- [x] Cursor visibility modes
 	- [ ] Elaborate UI
 	- [ ] Reconnection handling
 	- [ ] Session start/end lifecycle

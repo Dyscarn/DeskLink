@@ -37,6 +37,7 @@ internal static class FrameReceiver
 				throw new InvalidDataException("Malformed frame: payload shorter than prefix.");
 			
 			FrameCodec codec = (FrameCodec)payload[0];
+			bool hostCursorVisible = (payload[1] & 1) != 0;
 			int monitor = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(2, 2));
 			int width = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(4, 4)));
 			int height = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(8, 4)));
@@ -46,11 +47,13 @@ internal static class FrameReceiver
 				throw new InvalidDataException("Malformed frame header.");
 			
 			// send pure JPEG bytes to the browser
-			byte[] jpeg = payload[prefix..];
-			hub.Publish(jpeg);
+			byte[] packet = new byte[1 + jpegLength];
+			packet[0] = (byte)(hostCursorVisible ? 1 : 0);
+			payload.AsSpan(prefix, jpegLength).CopyTo(packet.AsSpan(1));
+			hub.Publish(packet);
 			
 			frameCount++;
-			bytesSinceReport += jpeg.Length;
+			bytesSinceReport += jpegLength;
 			
 			long now = Environment.TickCount64;
 			if(now - lastReport >= 1000)
@@ -58,7 +61,7 @@ internal static class FrameReceiver
 				long droppedNow = hub.Dropped;
 				long droppedThisSecond = droppedNow - lastDropped;
 				lastDropped = droppedNow;
-				Console.WriteLine($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpeg.Length / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
+				Console.WriteLine($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpegLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
 				frameCount = 0;
 				bytesSinceReport = 0;
 				lastReport = now;

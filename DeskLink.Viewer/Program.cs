@@ -412,6 +412,9 @@ static async Task ReceiveControlAsync(
 				case "text":
 					await HandleTextAsync(root, stream, writeLock, ct);
 					break;
+				case "cursor":
+					await HandleCursorAsync(root, stream, writeLock, ct);
+					break;
 			}
 		}
 	}
@@ -525,6 +528,19 @@ static async Task HandleTextAsync(
 
 	byte[] payload = Encoding.UTF8.GetBytes(text);
 	await SendToHostAsync(stream, writeLock, MessageType.TextInput, payload, ct);
+}
+
+static async Task HandleCursorAsync(
+	JsonElement root,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!TryReadBool(root, "suppressWhileMoving", out bool suppress))
+		return;
+	
+	byte[] payload = new byte[] { suppress ? (byte)1 : (byte)0 };
+	await SendToHostAsync(stream, writeLock, MessageType.CursorMode, payload, ct);
 }
 
 static bool TryReadBool(JsonElement root, string property, out bool value)

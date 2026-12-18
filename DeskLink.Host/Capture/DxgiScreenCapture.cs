@@ -172,7 +172,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			EnsureReady(slot);
 			return CaptureOnce(slot, monitorIndex, timeoutMs, true);
 		}
-		catch (SharpGen.Runtime.SharpGenException ex) when (ex.HResult == ACCESS_LOST)
+		catch (SharpGenException ex) when (ex.HResult == ACCESS_LOST)
 		{
 			Recreate(slot);
 			return CaptureOnce(slot, monitorIndex, timeoutMs, true);
@@ -191,10 +191,10 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			int remaining = (int)(deadline - Environment.TickCount64);
 			if (remaining < 0) remaining = 0;
 
-			SharpGen.Runtime.Result result = dup.AcquireNextFrame((uint)remaining, out OutduplFrameInfo info, out IDXGIResource? resource);
+			Result result = dup.AcquireNextFrame((uint)remaining, out OutduplFrameInfo info, out IDXGIResource? resource);
 
 			if (result == Vortice.DXGI.ResultCode.WaitTimeout)
-				return null;
+				return slot.LastFrame;
 
 			if (result == Vortice.DXGI.ResultCode.AccessLost)
 			{
@@ -242,7 +242,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 					}
 
 					if (Environment.TickCount64 >= deadline)
-						return null;
+						return slot.LastFrame;
 
 					continue;
 				}

@@ -42,7 +42,7 @@ body {
 	letter-spacing: 0.02em;
 }
 
-.monitor-picker {
+.picker {
 	display: flex;
 	align-items: center;
 	gap: 0.4rem;
@@ -50,7 +50,7 @@ body {
 	color: var(--muted);
 }
 
-.monitor-picker select {
+.picker select {
 	background: var(--bg);
 	color: var(--text);
 	border: 1px solid var(--border);
@@ -59,7 +59,7 @@ body {
 	font: inherit;
 }
 
-.monitor-picker select:disabled {
+.picker select:disabled {
 	opacity: 0.5;
 }
 
@@ -106,12 +106,12 @@ body {
 	height: auto;
 	background: #000;
 	touch-action: none;
-	outline: none
+	cursor: none;
+	outline: none;
 }
 
-#screen:focus {
-	outline: 2px solid var(--ok);
-	outline-offset: -2px;
+#screen.show-local-cursor {
+	cursor: default;
 }
 
 #keyboard-sink {

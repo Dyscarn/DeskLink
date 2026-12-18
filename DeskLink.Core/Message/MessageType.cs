@@ -23,4 +23,5 @@ public enum MessageType : byte
 	
 	MouseWheel = 16,
 	TextInput = 17,
+	CursorMode = 18,
 }

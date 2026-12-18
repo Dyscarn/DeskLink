@@ -5,8 +5,10 @@ const statsEl = document.getElementById("stats");
 const placeholder = document.getElementById("placeholder");
 const monitorEl = document.getElementById("monitor");
 const keyboardSink = document.getElementById("keyboard-sink");
+const cursorModeEl = document.getElementById("cursor-mode");
 
 const WHEEL_DELTA = 120;
+const CURSOR_MOVE_MS = 500;
 
 // browser event.code -> Windows virtual-key code
 const KEY_MAP = {
@@ -87,6 +89,10 @@ let dropped = 0;
 let bytes = 0;
 let lastReport = performance.now();
 let decoding = false;
+let hostCursorVisible = true;
+let cursorMode = "auto";
+let viewerMoving = false;
+let cursorMoveTimer = 0;
 
 function decodeJpeg(data) {
 	return new Promise((resolve, reject) => {
@@ -120,6 +126,60 @@ let wheelHorizontal = 0;
 function setStatus(text, kind) {
 	statusEl.textContent = text;
 	statusEl.className = "status" + (kind ? " " + kind : "");
+}
+
+function updateLocalCursor() {
+	let visible;
+
+	if (cursorMode === "both")
+		visible = true;
+	else if (cursorMode === "host")
+		visible = false;
+	else
+		visible = viewerMoving || !hostCursorVisible;
+
+	canvas.classList.toggle("show-local-cursor", visible);
+}
+
+function markViewerMoving() {
+	if (cursorMode !== "auto")
+		return;
+
+	viewerMoving = true;
+	updateLocalCursor();
+
+	clearTimeout(cursorMoveTimer);
+	cursorMoveTimer = setTimeout(() => {
+		viewerMoving = false;
+		cursorMoveTimer = 0;
+		updateLocalCursor();
+	}, CURSOR_MOVE_MS);
+}
+
+function sendCursorMode() {
+	sendControl({ type: "cursor", suppressWhileMoving: cursorMode === "auto" });
+}
+
+function setCursorMode(mode) {
+	if (mode !== "auto" && mode !== "both" && mode !== "host")
+		mode = "auto";
+
+	cursorMode = mode;
+
+	if (mode !== "auto") {
+		clearTimeout(cursorMoveTimer);
+		cursorMoveTimer = 0;
+		viewerMoving = false;
+	}
+
+	try {
+		localStorage.setItem("deskLink.cursorMode", mode);
+	} catch {
+		// storage can be unavailable
+	}
+
+	updateLocalCursor();
+	sendCursorMode();
 }
 
 function updateStats() {
@@ -291,12 +351,14 @@ function accumulateWheel(notches, horizontal) {
 }
 
 canvas.addEventListener("pointermove", (event) => {
+	markViewerMoving();
 	queueMove(event);
 });
 
 canvas.addEventListener("pointerdown", (event) => {
 	keyboardSink.focus({ preventScroll: true });
 	event.preventDefault();
+	markViewerMoving();
 
 	const button = mapButton(event.button);
 	if (button < 0)
@@ -338,6 +400,7 @@ canvas.addEventListener("wheel", (event) => {
 		return;
 
 	sendMoveNow(event);
+	markViewerMoving();
 
 	const scale = event.deltaMode === 1 ? 1 / 3 : event.deltaMode === 2 ? 3 : 1 / 100;
 	accumulateWheel(-event.deltaY * scale, false);
@@ -486,7 +549,10 @@ function connect() {
 	ws = new WebSocket(`ws://${location.host}/ws`);
 	ws.binaryType = "arraybuffer";
 
-	ws.onopen = () => setStatus("Connected", "ok");
+	ws.onopen = () => {
+		setStatus("Connected", "ok");
+		sendCursorMode();
+	}
 
 	ws.onclose = () => {
 		setStatus("Disconnected — retrying...", "err");
@@ -511,9 +577,11 @@ function connect() {
 			return;
 		}
 		decoding = true;
+		
+		const packet = new Uint8Array(event.data);
 
 		try {
-			const img = await decodeJpeg(event.data);
+			const img = await decodeJpeg(packet.subarray(1));
 
 			if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
 				canvas.width = img.naturalWidth;
@@ -521,6 +589,9 @@ function connect() {
 			}
 
 			ctx.drawImage(img, 0, 0);
+			
+			hostCursorVisible= packet[0] & 1 !== 0;
+			updateLocalCursor();
 
 			rendered++;
 			canvas.classList.add("visible");
@@ -540,6 +611,16 @@ monitorEl.addEventListener("change", () => {
 	releaseAllInputs();
 	selectedMonitor = Number(monitorEl.value);
 	sendControl({ type: "select", monitor: selectedMonitor });
+});
+
+const savedCursorMode = localStorage.getItem("deskLink.cursorMode");
+if (savedCursorMode === "auto" || savedCursorMode === "both" || savedCursorMode === "host")
+	cursorModeEl.value = savedCursorMode;
+
+setCursorMode(cursorModeEl.value);
+
+cursorModeEl.addEventListener("change", () => {
+	setCursorMode(cursorModeEl.value);
 });
 
 connect();
