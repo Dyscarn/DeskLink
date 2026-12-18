@@ -85,7 +85,26 @@ let rendered = 0;
 let dropped = 0;
 let bytes = 0;
 let lastReport = performance.now();
-let rendering = false;
+let decoding = false;
+
+function decodeJpeg(data) {
+	return new Promise((resolve, reject) => {
+		const url = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
+		const img = new Image();
+
+		img.onload = () => {
+			URL.revokeObjectURL(url);
+			resolve(img);
+		};
+
+		img.onerror = () => {
+			URL.revokeObjectURL(url);
+			reject(new Error("JPEG decode failed"));
+		};
+
+		img.src = url;
+	});
+}
 
 const pressedButtons = new Set();
 const pressedKeys = new Set();
@@ -385,24 +404,22 @@ function connect() {
 		bytes += event.data.byteLength;
 		updateStats();
 
-		if (rendering) {
+		if (decoding) {
 			dropped++;
 			updateStats();
 			return;
-		} // drop this frame if previous one is still decoding
-		rendering = true;
+		}
+		decoding = true;
 
 		try {
-			const blob = new Blob([event.data], { type: "image/jpeg" });
-			const bitmap = await createImageBitmap(blob);
+			const img = await decodeJpeg(event.data);
 
-			if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-				canvas.width = bitmap.width;
-				canvas.height = bitmap.height;
+			if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+				canvas.width = img.naturalWidth;
+				canvas.height = img.naturalHeight;
 			}
 
-			ctx.drawImage(bitmap, 0, 0);
-			bitmap.close();
+			ctx.drawImage(img, 0, 0);
 
 			rendered++;
 			canvas.classList.add("visible");
@@ -410,7 +427,7 @@ function connect() {
 		} catch (err) {
 			console.error("Failed to decode frame", err);
 		} finally {
-			rendering = false;
+			decoding = false;
 			updateStats();
 		}
 	};
