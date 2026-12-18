@@ -5,13 +5,95 @@ const statsEl = document.getElementById("stats");
 const placeholder = document.getElementById("placeholder");
 const monitorEl = document.getElementById("monitor");
 
+const WHEEL_DELTA = 120;
+
+// browser event.code -> Windows virtual-key code
+const KEY_MAP = {
+	Escape: 0x1B,
+	Digit1: 0x31,
+	Digit2: 0x32,
+	Digit3: 0x33,
+	Digit4: 0x34,
+	Digit5: 0x35,
+	Digit6: 0x36,
+	Digit7: 0x37,
+	Digit8: 0x38,
+	Digit9: 0x39,
+	Digit0: 0x30,
+	Minus: 0xBD,
+	Equal: 0xBB,
+	Backspace: 0x08,
+	Tab: 0x09,
+	BracketLeft: 0xDB,
+	BracketRight: 0xDD,
+	Backslash: 0xDC,
+	CapsLock: 0x14,
+	Semicolon: 0xBA,
+	Quote: 0xDE,
+	Backquote: 0xC0,
+	Enter: 0x0D,
+	Comma: 0xBC,
+	Period: 0xBE,
+	Slash: 0xBF,
+	ShiftLeft: 0xA0,
+	ShiftRight: 0xA1,
+	ControlLeft: 0xA2,
+	ControlRight: 0xA3,
+	AltLeft: 0xA4,
+	AltRight: 0xA5,
+	MetaLeft: 0x5B,
+	MetaRight: 0x5C,
+	ContextMenu: 0x5D,
+	Space: 0x20,
+	AltGraph: 0xA5,
+	Pause: 0x13,
+	PrintScreen: 0x2C,
+	ScrollLock: 0x91,
+	NumLock: 0x90,
+	Insert: 0x2D,
+	Delete: 0x2E,
+	Home: 0x24,
+	End: 0x23,
+	PageUp: 0x21,
+	PageDown: 0x22,
+	ArrowLeft: 0x25,
+	ArrowUp: 0x26,
+	ArrowRight: 0x27,
+	ArrowDown: 0x28,
+	NumpadMultiply: 0x6A,
+	NumpadAdd: 0x6B,
+	NumpadSubtract: 0x6D,
+	NumpadDecimal: 0x6E,
+	NumpadDivide: 0x6F,
+	NumpadEnter: 0x0D,
+};
+
+for (let i = 0; i < 26; i++)
+	KEY_MAP[`Key${String.fromCharCode(65 + i)}`] = 0x41 + i;
+
+for (let i = 0; i < 10; i++)
+	KEY_MAP[`Numpad${i}`] = 0x60 + i;
+
+for (let i = 1; i <= 12; i++)
+	KEY_MAP[`F${i}`] = 0x6F + i;
+
 let ws;
+let monitors = [];
+let selectedMonitor = 0;
 let received = 0;
 let rendered = 0;
 let dropped = 0;
 let bytes = 0;
 let lastReport = performance.now();
 let rendering = false;
+
+const pressedButtons = new Set();
+const pressedKeys = new Set();
+
+let pendingMove = null;
+let moveFrame = 0;
+let wheelVertical = 0;
+let wheelHorizontal = 0;
 
 function setStatus(text, kind) {
 	statusEl.textContent = text;
@@ -41,7 +123,7 @@ function handleControlMessage(text) {
 
 	if (msg.type !== "monitors") return;
 
-	const monitors = Array.isArray(msg.monitors) ? msg.monitors : [];
+	monitors = Array.isArray(msg.monitors) ? msg.monitors : [];
 	monitorEl.innerHTML = "";
 
 	for (const monitor of monitors) {
@@ -53,10 +135,229 @@ function handleControlMessage(text) {
 		monitorEl.appendChild(option);
 	}
 
-	const selected = msg.selected ?? monitors[0]?.index ?? 0;
-	monitorEl.value = String(selected);
+	selectedMonitor = msg.selected ?? monitors[0]?.index ?? 0;
+	monitorEl.value = String(selectedMonitor);
 	monitorEl.disabled = monitors.length === 0;
 }
+
+function sendControl(message) {
+	if (ws?.readyState !== WebSocket.OPEN)
+		return false;
+
+	ws.send(JSON.stringify(message));
+	return true;
+}
+
+function isCanvasFocused() {
+	return document.activeElement === canvas;
+}
+
+function getMonitorPoint(event) {
+	const rect = canvas.getBoundingClientRect();
+	if (rect.width <= 0 || rect.height <= 0)
+		return null;
+
+	const x = Math.floor((event.clientX - rect.left) * canvas.width / rect.width);
+	const y = Math.floor((event.clientY - rect.top) * canvas.height / rect.height);
+
+	return {
+		x: Math.max(0, Math.min(canvas.width - 1, x)),
+		y: Math.max(0, Math.min(canvas.height - 1, y)),
+	};
+}
+
+function flushMove() {
+	if (moveFrame) {
+		cancelAnimationFrame(moveFrame);
+		moveFrame = 0;
+	}
+
+	if (!pendingMove)
+		return;
+
+	const point = pendingMove;
+	pendingMove = null;
+	sendControl({ type: "move", x: point.x, y: point.y });
+}
+
+function queueMove(event) {
+	const point = getMonitorPoint(event);
+	if (!point)
+		return;
+
+	pendingMove = point;
+	if (!moveFrame)
+		moveFrame = requestAnimationFrame(flushMove);
+}
+
+function sendMoveNow(event) {
+	const point = getMonitorPoint(event);
+	if (!point)
+		return;
+
+	pendingMove = point;
+	flushMove();
+}
+
+// browser MouseEvent.button -> protocol: 0 left, 1 right, 2 middle, 3 X1, 4 X2
+function mapButton(button) {
+	switch (button) {
+		case 0: return 0;
+		case 2: return 1;
+		case 1: return 2;
+		case 3: return 3;
+		case 4: return 4;
+		default: return -1;
+	}
+}
+
+function releaseButton(button) {
+	if (!pressedButtons.has(button))
+		return;
+
+	pressedButtons.delete(button);
+	sendControl({ type: "button", button, down: false });
+}
+
+function releaseAllButtons() {
+	for (const button of pressedButtons)
+		sendControl({ type: "button", button, down: false });
+	pressedButtons.clear();
+}
+
+function releaseAllKeys() {
+	for (const key of pressedKeys)
+		sendControl({ type: "key", key, down: false });
+	pressedKeys.clear();
+}
+
+function releaseAllInputs() {
+	if (moveFrame) {
+		cancelAnimationFrame(moveFrame);
+		moveFrame = 0;
+	}
+
+	pendingMove = null;
+	wheelVertical = 0;
+	wheelHorizontal = 0;
+
+	releaseAllButtons();
+	releaseAllKeys();
+}
+
+function accumulateWheel(notches, horizontal) {
+	let accumulator = horizontal ? wheelHorizontal : wheelVertical;
+	accumulator += notches;
+
+	const whole = Math.trunc(accumulator);
+	if (whole !== 0) {
+		accumulator -= whole;
+		sendControl({
+			type: "wheel",
+			delta: whole * WHEEL_DELTA,
+			horizontal,
+		});
+	}
+
+	if (horizontal)
+		wheelHorizontal = accumulator;
+	else
+		wheelVertical = accumulator;
+}
+
+canvas.addEventListener("pointermove", (event) => {
+	queueMove(event);
+});
+
+canvas.addEventListener("pointerdown", (event) => {
+	canvas.focus();
+	event.preventDefault();
+
+	const button = mapButton(event.button);
+	if (button < 0)
+		return;
+
+	try {
+		canvas.setPointerCapture(event.pointerId);
+	} catch {
+		// pointer capture is best-effort
+	}
+
+	sendMoveNow(event);
+
+	if (pressedButtons.has(button))
+		return;
+
+	pressedButtons.add(button);
+	sendControl({ type: "button", button, down: true });
+});
+
+canvas.addEventListener("pointerup", (event) => {
+	const button = mapButton(event.button);
+	if (button >= 0)
+		releaseButton(button);
+});
+
+canvas.addEventListener("pointercancel", releaseAllButtons);
+
+canvas.addEventListener("lostpointercapture", releaseAllButtons);
+
+canvas.addEventListener("contextmenu", (event) => {
+	event.preventDefault();
+});
+
+canvas.addEventListener("wheel", (event) => {
+	event.preventDefault();
+
+	if (event.deltaX === 0 && event.deltaY === 0)
+		return;
+
+	sendMoveNow(event);
+
+	const scale = event.deltaMode === 1 ? 1 / 3 : event.deltaMode === 2 ? 3 : 1 / 100;
+	accumulateWheel(-event.deltaY * scale, false);
+	accumulateWheel(event.deltaX * scale, true);
+}, { passive: false });
+
+canvas.addEventListener("blur", releaseAllInputs);
+window.addEventListener("blur", releaseAllInputs);
+
+document.addEventListener("visibilitychange", () => {
+	if (document.hidden)
+		releaseAllInputs();
+});
+
+window.addEventListener("keydown", (event) => {
+	if (!isCanvasFocused() || event.isComposing)
+		return;
+
+	const virtualKey = KEY_MAP[event.code];
+	if (!virtualKey)
+		return;
+
+	event.preventDefault();
+
+	// forward repeated keydowns so held keys repeat on the host
+	pressedKeys.add(virtualKey);
+	sendControl({ type: "key", key: virtualKey, down: true });
+});
+
+window.addEventListener("keyup", (event) => {
+	const virtualKey = KEY_MAP[event.code];
+	if (!virtualKey)
+		return;
+
+	if (!isCanvasFocused() && !pressedKeys.has(virtualKey))
+		return;
+
+	event.preventDefault();
+
+	if (!pressedKeys.has(virtualKey))
+		return;
+
+	pressedKeys.delete(virtualKey);
+	sendControl({ type: "key", key: virtualKey, down: false });
+});
 
 function connect() {
 	setStatus("Connecting...");
@@ -70,6 +371,7 @@ function connect() {
 	ws.onclose = () => {
 		setStatus("Disconnected — retrying...", "err");
 		monitorEl.disabled = true;
+		releaseAllInputs();
 		setTimeout(connect, 1500);
 	};
 
@@ -116,7 +418,10 @@ function connect() {
 
 monitorEl.addEventListener("change", () => {
 	if (ws?.readyState !== WebSocket.OPEN) return;
-	ws.send(JSON.stringify({ type: "select", monitor: Number(monitorEl.value) }));
+
+	releaseAllInputs();
+	selectedMonitor = Number(monitorEl.value);
+	sendControl({ type: "select", monitor: selectedMonitor });
 });
 
 connect();

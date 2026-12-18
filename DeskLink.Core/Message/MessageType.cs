@@ -20,4 +20,6 @@ public enum MessageType : byte
 	AuthFailure = 14,
 	
 	SelectMonitor = 15,
+	
+	MouseWheel = 16,
 }

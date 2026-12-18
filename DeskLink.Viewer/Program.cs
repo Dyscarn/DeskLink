@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Input;
 using DeskLink.Viewer;
 
 string? Host = null;
@@ -326,6 +327,7 @@ static async Task ReceiveControlAsync(
 {
 	byte[] buffer = new byte[1024];
 	using MemoryStream messageBuffer = new();
+	bool discarding = false;
 
 	while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
 	{
@@ -343,21 +345,29 @@ static async Task ReceiveControlAsync(
 		if (result.MessageType != WebSocketMessageType.Text)
 		{
 			messageBuffer.SetLength(0);
+			discarding = false;
+			continue;
+		}
+
+		if (discarding)
+		{
+			if(result.EndOfMessage)
+				discarding = false;
+			continue;
+		}
+		
+		if(messageBuffer.Length + result.Count > 4096)
+		{
+			Console.WriteLine("[warn] Ignoring oversized WebSocket control message.");
+			messageBuffer.SetLength(0);
+			discarding = !result.EndOfMessage;
 			continue;
 		}
 
 		messageBuffer.Write(buffer, 0, result.Count);
 
 		if (!result.EndOfMessage)
-		{
-			if (messageBuffer.Length > 4096)
-			{
-				Console.WriteLine("[warn] Ignoring oversized WebSocket control message.");
-				messageBuffer.SetLength(0);
-			}
-
 			continue;
-		}
 
 		string text = Encoding.UTF8.GetString(messageBuffer.ToArray());
 		messageBuffer.SetLength(0);
@@ -377,32 +387,154 @@ static async Task ReceiveControlAsync(
 		{
 			JsonElement root = document.RootElement;
 
-			if (!root.TryGetProperty("type", out JsonElement typeElement) ||
-				typeElement.GetString() != "select")
+			if (root.ValueKind != JsonValueKind.Object ||
+				!root.TryGetProperty("type", out JsonElement typeElement) ||
+				typeElement.ValueKind != JsonValueKind.String)
 				continue;
 
-			if (!root.TryGetProperty("monitor", out JsonElement monitorElement) ||
-				!monitorElement.TryGetInt32(out int index))
-				continue;
-
-			if (!state.SelectMonitor(index))
+			switch (typeElement.GetString())
 			{
-				Console.WriteLine($"[warn] Viewer selected invalid monitor {index}.");
-				continue;
-			}
-
-			byte[] payload = new byte[2];
-			BinaryPrimitives.WriteUInt16BigEndian(payload, (ushort)index);
-
-			await writeLock.WaitAsync(ct);
-			try
-			{
-				await MessageWriter.WriteAsync(stream, MessageType.SelectMonitor, payload, ct);
-			}
-			finally
-			{
-				writeLock.Release();
+				case "select":
+					await HandleSelectAsync(root, state, stream, writeLock, ct);
+					break;
+				case "move":
+					await HandleMoveAsync(root, state, stream, writeLock, ct);
+					break;
+				case "button":
+					await HandleButtonAsync(root, stream, writeLock, ct);
+					break;
+				case "wheel":
+					await HandleWheelAsync(root, stream, writeLock, ct);
+					break;
+				case "key":
+					await HandleKeyAsync(root, stream, writeLock, ct);
+					break;
 			}
 		}
+	}
+}
+
+static async Task HandleSelectAsync(
+	JsonElement root,
+	ViewerState state,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!root.TryGetProperty("monitor", out JsonElement monitorElement) ||
+		!monitorElement.TryGetInt32(out int index))
+		return;
+	
+	if(!state.SelectMonitor(index))
+	{
+		Console.WriteLine($"[warn] Viewer selected invalid monitor {index}.");
+		return;
+	}
+	
+	byte[] payload = new byte[2];
+	BinaryPrimitives.WriteUInt16BigEndian(payload, (ushort)index);
+	await SendToHostAsync(stream, writeLock, MessageType.SelectMonitor, payload, ct);
+}
+
+static async Task HandleMoveAsync(
+	JsonElement root,
+	ViewerState state,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!root.TryGetProperty("x", out JsonElement xElement) || !xElement.TryGetInt32(out int x) ||
+		!root.TryGetProperty("y", out JsonElement yElement) || !yElement.TryGetInt32(out int y))
+		return;
+	
+	MonitorInfo? monitor = state.Monitors.FirstOrDefault(m =>m.Index == state.SelectedMonitor);
+	if(monitor is null)
+		return;
+	
+	x = Math.Clamp(x, 0, monitor.Width - 1);
+	y = Math.Clamp(y, 0, monitor.Height - 1);
+	
+	byte[] payload = InputCodec.SerializeMouseMove((ushort)state.SelectedMonitor, x, y);
+	await SendToHostAsync(stream, writeLock, MessageType.MouseMove, payload, ct);
+}
+
+static async Task HandleButtonAsync(
+	JsonElement root,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!root.TryGetProperty("button", out JsonElement buttonElement) ||
+		!buttonElement.TryGetInt32(out int button) ||
+		button < 0 || button > InputCodec.MAX_BUTTON ||
+		!TryReadBool(root, "down", out bool down))
+		return;
+	
+	byte[] payload = InputCodec.SerializeMouseButton((byte)button, down);
+	await SendToHostAsync(stream, writeLock, MessageType.MouseButton, payload, ct);
+}
+
+static async Task HandleWheelAsync(
+	JsonElement root,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!root.TryGetProperty("delta", out JsonElement deltaElement) ||
+		!deltaElement.TryGetInt32(out int delta) || delta == 0)
+		return;
+	
+	bool horizontal = root.TryGetProperty("horizontal", out JsonElement horizontalElement) && horizontalElement.ValueKind == JsonValueKind.True;
+	
+	byte[] payload = InputCodec.SerializeMouseWheel(delta, horizontal);
+	await SendToHostAsync(stream, writeLock, MessageType.MouseWheel, payload, ct);
+}
+
+static async Task HandleKeyAsync(
+	JsonElement root,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!root.TryGetProperty("key", out JsonElement keyElement) ||
+		!keyElement.TryGetInt32(out int key) ||
+		key <= 0 || key > 0xFF ||
+		!TryReadBool(root, "down", out bool down))
+		return;
+	
+	byte[] payload = InputCodec.SerializeKeyboard((ushort)key, down);
+	await SendToHostAsync(stream, writeLock, MessageType.Keyboard, payload, ct);
+}
+
+static bool TryReadBool(JsonElement root, string property, out bool value)
+{
+	value = false;
+	if(!root.TryGetProperty(property, out JsonElement element))
+		return false;
+	
+	if(element.ValueKind == JsonValueKind.True)
+	{
+		value = true;
+		return true;
+	}
+	
+	return element.ValueKind == JsonValueKind.False;
+}
+
+static async Task SendToHostAsync(
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	MessageType type,
+	ReadOnlyMemory<byte> payload,
+	CancellationToken ct)
+{
+	await writeLock.WaitAsync(ct);
+	try
+	{
+		await MessageWriter.WriteAsync(stream, type, payload, ct);
+	}
+	finally
+	{
+		writeLock.Release();
 	}
 }

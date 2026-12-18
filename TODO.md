@@ -29,7 +29,7 @@
 	- [ ] Basic UI with ASP.NET
 		- [ ] Host
 		- [x] Viewer
-	- [ ] Input injection
+	- [x] Input injection
 - [ ] Phase 3 - Polish
 	- [ ] Elaborate UI
 	- [ ] Reconnection handling

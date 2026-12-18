@@ -8,7 +8,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Input;
 using DeskLink.Host.Capture;
+using DeskLink.Host.Input;
 using SkiaSharp;
 
 namespace DeskLink.Host.Session;
@@ -111,15 +113,17 @@ internal static class ViewerSession
 
 		using DxgiScreenCapture capture = new();
 		using JpegFrameEncoder encoder = new(80);
+		IInputInjector injector = new Win32InputInjector();
 		
-		if(capture.Monitors.Count == 0)
+		IReadOnlyList<MonitorInfo> monitors = capture.Monitors;
+		if(monitors.Count == 0)
 		{
 			Console.WriteLine("No monitors available to capture.");
 			return;
 		}
 		
 		int selectedMonitor = HostOptions.MonitorIndex;
-		if(selectedMonitor < 0 || selectedMonitor >= capture.Monitors.Count)
+		if(selectedMonitor < 0 || selectedMonitor >= monitors.Count)
 		{
 			Console.WriteLine($"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
 			selectedMonitor = 0;
@@ -128,7 +132,7 @@ internal static class ViewerSession
 		await MessageWriter.WriteAsync(
 			stream,
 			MessageType.ScreenInfo,
-			MonitorInfoCodec.Serialize(capture.Monitors, selectedMonitor),
+			MonitorInfoCodec.Serialize(monitors, selectedMonitor),
 			ct
 		);
 		
@@ -136,7 +140,8 @@ internal static class ViewerSession
 		
 		Task controlTask = ReadControlAsync(
 			stream,
-			capture,
+			monitors,
+			injector,
 			index => Volatile.Write(ref selectedMonitor, index),
 			sessionCts
 		);
@@ -166,7 +171,8 @@ internal static class ViewerSession
 	
 	private static async Task ReadControlAsync(
 		SslStream stream,
-		DxgiScreenCapture capture,
+		IReadOnlyList<MonitorInfo> monitors,
+		IInputInjector injector,
 		Action<int> selectMonitor,
 		CancellationTokenSource sessionCts)
 	{
@@ -177,30 +183,69 @@ internal static class ViewerSession
 			while (!ct.IsCancellationRequested)
 			{
 				Message message = await MessageReader.ReadAsync(stream, ct);
-				
-				if(message.Header.Type == MessageType.Disconnect)
+
+				switch (message.Header.Type)
 				{
-					Console.WriteLine("Viewer ended the session.");
-					sessionCts.Cancel();
-					return;
+					case MessageType.Disconnect:
+						Console.WriteLine("Viewer ended the session.");
+						sessionCts.Cancel();
+						return;
+					case MessageType.SelectMonitor:
+						if(message.Payload.Length < 2)
+						{
+							Util.WriteLineVerbose("[warn] Malformed SelectMonitor payload.");
+							break;
+						}
+						
+						int index = BinaryPrimitives.ReadUInt16BigEndian(message.Payload);
+						if(index < 0 || index >= monitors.Count)
+						{
+							Console.WriteLine($"[warn] Viewer selected unknown monitor {index}.");
+							break;
+						}
+						
+						Console.WriteLine($"Viewer selected monitor {index}.");
+						selectMonitor(index);
+						break;
+					case MessageType.MouseMove:
+						if(!InputCodec.TryReadMouseMove(
+							message.Payload,
+							out int monitorIndex,
+							out int localX,
+							out int localY))
+							break;
+						
+						MonitorInfo? monitor = FindMonitor(monitors, monitorIndex);
+						if(monitor is null)
+							break;
+						
+						int x = Math.Clamp(localX, 0, monitor.Width - 1);
+						int y = Math.Clamp(localY, 0, monitor.Height - 1);
+						
+						injector.MoveMouse(monitor.X + x, monitor.Y + y);
+						break;
+					case MessageType.MouseButton:
+						if(!InputCodec.TryReadMouseButton(message.Payload, out byte button, out bool down))
+							break;
+						
+						injector.MouseButton((MouseButton)button, down);
+						break;
+					case MessageType.MouseWheel:
+						if(!InputCodec.TryReadMouseWheel(message.Payload, out int delta, out bool horizontal))
+							break;
+						
+						injector.MouseWheel(delta, horizontal);
+						break;
+					case MessageType.Keyboard:
+						if(!InputCodec.TryReadKeyboard(message.Payload, out int virtualKey, out bool pressed))
+							break;
+						
+						injector.Key(virtualKey, pressed);
+						break;
+					default:
+						Util.WriteLineVerbose($"Ignoring unexpected control message {message.Header.Type}.");
+						break;
 				}
-				
-				if(message.Header.Type != MessageType.SelectMonitor)
-				{
-					Util.WriteLineVerbose($"Ignoring unexpected control message {message.Header.Type}.");
-					continue;
-				}
-				
-				int index = BinaryPrimitives.ReadUInt16BigEndian(message.Payload);
-				
-				if(index >= capture.Monitors.Count)
-				{
-					Console.WriteLine($"[warn] Viewer selected unknown monitor {index}.");
-					continue;
-				}
-				
-				Console.WriteLine($"Viewer selected monitor {index}.");
-				selectMonitor(index);
 			}
 		}
 		catch (OperationCanceledException) {  }
@@ -217,6 +262,19 @@ internal static class ViewerSession
 			Console.WriteLine($"Protocol error: {ex.Message}");
 			sessionCts.Cancel();
 		}
+		finally
+		{
+			injector.ReleaseAll();
+		}
+	}
+	
+	private static MonitorInfo? FindMonitor(IReadOnlyList<MonitorInfo> monitors, int index)
+	{
+		for(int i = 0; i < monitors.Count; i++)
+			if(monitors[i].Index == index)
+				return monitors[i];
+		
+		return null;
 	}
 
 	private static async Task SendFramesAsync(
