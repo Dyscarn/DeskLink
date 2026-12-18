@@ -22,4 +22,5 @@ public enum MessageType : byte
 	SelectMonitor = 15,
 	
 	MouseWheel = 16,
+	TextInput = 17,
 }

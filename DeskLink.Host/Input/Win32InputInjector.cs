@@ -26,6 +26,7 @@ internal sealed class Win32InputInjector : IInputInjector
 
 	private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
 	private const uint KEYEVENTF_KEYUP = 0x0002;
+	private const uint KEYEVENTF_UNICODE = 0x0004;
 	private const uint MAPVK_VK_TO_VSC_EX = 4;
 
 	private const int SM_XVIRTUALSCREEN = 76;
@@ -204,6 +205,36 @@ internal sealed class Win32InputInjector : IInputInjector
 			},
 		};
 		
+		NativeMethods.SendInput(input);
+	}
+	
+	public void Text(string text)
+	{
+		if(string.IsNullOrEmpty(text))
+			return;
+		
+		foreach(char c in text)
+		{
+			SendUnicode(c, false);
+			SendUnicode(c, true);
+		}
+	}
+	
+	private static void SendUnicode(char codeUnit, bool up)
+	{
+		NativeMethods.INPUT input = new()
+		{
+			type = INPUT_KEYBOARD,
+			Union = new NativeMethods.InputUnion
+			{
+				Keyboard = new NativeMethods.KEYBDINPUT
+				{
+					wVk = 0,
+					wScan = codeUnit,
+					dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0),
+				},
+			},
+		};
 		NativeMethods.SendInput(input);
 	}
 }

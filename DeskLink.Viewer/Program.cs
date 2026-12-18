@@ -409,6 +409,9 @@ static async Task ReceiveControlAsync(
 				case "key":
 					await HandleKeyAsync(root, stream, writeLock, ct);
 					break;
+				case "text":
+					await HandleTextAsync(root, stream, writeLock, ct);
+					break;
 			}
 		}
 	}
@@ -504,6 +507,24 @@ static async Task HandleKeyAsync(
 	
 	byte[] payload = InputCodec.SerializeKeyboard((ushort)key, down);
 	await SendToHostAsync(stream, writeLock, MessageType.Keyboard, payload, ct);
+}
+
+static async Task HandleTextAsync(
+	JsonElement root,
+	SslStream stream,
+	SemaphoreSlim writeLock,
+	CancellationToken ct)
+{
+	if(!root.TryGetProperty("text", out JsonElement textElement) ||
+		textElement.ValueKind != JsonValueKind.String)
+		return;
+
+	string? text = textElement.GetString();
+	if(string.IsNullOrEmpty(text) || text.Length > 64)
+		return;
+
+	byte[] payload = Encoding.UTF8.GetBytes(text);
+	await SendToHostAsync(stream, writeLock, MessageType.TextInput, payload, ct);
 }
 
 static bool TryReadBool(JsonElement root, string property, out bool value)

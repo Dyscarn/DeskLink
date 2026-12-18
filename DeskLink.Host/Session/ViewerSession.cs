@@ -242,6 +242,13 @@ internal static class ViewerSession
 						
 						injector.Key(virtualKey, pressed);
 						break;
+					case MessageType.TextInput:
+						if(message.Payload.Length == 0 || message.Payload.Length > 256)
+							break;
+						
+						string text = Encoding.UTF8.GetString(message.Payload);
+						injector.Text(text);
+						break;
 					default:
 						Util.WriteLineVerbose($"Ignoring unexpected control message {message.Header.Type}.");
 						break;

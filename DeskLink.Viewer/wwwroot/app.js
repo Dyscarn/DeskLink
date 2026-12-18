@@ -107,7 +107,7 @@ function decodeJpeg(data) {
 }
 
 const pressedButtons = new Set();
-const pressedKeys = new Set();
+const pressedKeys = new Map();
 
 let pendingMove = null;
 let moveFrame = 0;
@@ -245,7 +245,7 @@ function releaseAllButtons() {
 }
 
 function releaseAllKeys() {
-	for (const key of pressedKeys)
+	for (const key of pressedKeys.values())
 		sendControl({ type: "key", key, down: false });
 	pressedKeys.clear();
 }
@@ -346,35 +346,115 @@ document.addEventListener("visibilitychange", () => {
 		releaseAllInputs();
 });
 
-window.addEventListener("keydown", (event) => {
-	if (!isCanvasFocused() || event.isComposing)
+// logical character -> US virtual key, used for Ctrl/Alt/Meta shortcuts
+const CHAR_VK = {
+	" ": 0x20,
+	"-": 0xBD, "_": 0xBD,
+	"=": 0xBB, "+": 0xBB,
+	"[": 0xDB, "{": 0xDB,
+	"]": 0xDD, "}": 0xDD,
+	"\\": 0xDC, "|": 0xDC,
+	";": 0xBA, ":": 0xBA,
+	"'": 0xDE, "\"": 0xDE,
+	"`": 0xC0, "~": 0xC0,
+	",": 0xBC, "<": 0xBC,
+	".": 0xBE, ">": 0xBE,
+	"/": 0xBF, "?": 0xBF,
+};
+
+function vkFromKey(key) {
+	if (key.length === 1) {
+		const upper = key.toUpperCase();
+
+		if (upper >= "A" && upper <= "Z")
+			return 0x41 + upper.charCodeAt(0) - 65;
+
+		if (key >= "0" && key <= "9")
+			return 0x30 + key.charCodeAt(0) - 48;
+	}
+
+	return CHAR_VK[key] ?? 0;
+}
+
+function isTextKey(event) {
+	if (event.code === "Space")
+		return false;
+
+	if (event.key === "Dead" || event.key === "Process" ||
+		event.key === "Unidentified" || event.key === "AltGraph")
+		return false;
+
+	const chars = Array.from(event.key);
+	if (chars.length !== 1)
+		return false;
+
+	const codePoint = chars[0].codePointAt(0);
+	return codePoint >= 0x20 && codePoint !== 0x7F;
+}
+
+let composing = false;
+
+window.addEventListener("compositionstart", () => {
+	if (isCanvasFocused())
+		composing = true;
+});
+
+window.addEventListener("compositionend", (event) => {
+	if (!composing)
 		return;
 
-	const virtualKey = KEY_MAP[event.code];
+	composing = false;
+
+	if (!isCanvasFocused() || !event.data)
+		return;
+
+	sendControl({ type: "text", text: event.data });
+});
+
+window.addEventListener("keydown", (event) => {
+	if (!isCanvasFocused() || event.isComposing || composing)
+		return;
+
+	if (event.key === "Dead" || event.key === "Process" || event.key === "AltGraph") {
+		event.preventDefault();
+		return;
+	}
+
+	// AltGr reports Ctrl+Alt on some platforms, but it is used for characters
+	const altGraph = event.getModifierState("AltGraph");
+	const shortcut = (event.ctrlKey || event.altKey || event.metaKey) && !altGraph;
+
+	if (!shortcut && isTextKey(event)) {
+		event.preventDefault();
+		sendControl({ type: "text", text: event.key });
+		// repeated keydowns keep sending the character, just like typing
+		return;
+	}
+
+	let virtualKey = KEY_MAP[event.code] ?? 0;
+
+	if (shortcut) {
+		const logical = vkFromKey(event.key);
+		if (logical)
+			virtualKey = logical;
+	}
+
 	if (!virtualKey)
 		return;
 
 	event.preventDefault();
 
-	// forward repeated keydowns so held keys repeat on the host
-	pressedKeys.add(virtualKey);
+	pressedKeys.set(event.code, virtualKey);
 	sendControl({ type: "key", key: virtualKey, down: true });
 });
 
 window.addEventListener("keyup", (event) => {
-	const virtualKey = KEY_MAP[event.code];
-	if (!virtualKey)
-		return;
-
-	if (!isCanvasFocused() && !pressedKeys.has(virtualKey))
+	const virtualKey = pressedKeys.get(event.code);
+	if (virtualKey === undefined)
 		return;
 
 	event.preventDefault();
-
-	if (!pressedKeys.has(virtualKey))
-		return;
-
-	pressedKeys.delete(virtualKey);
+	pressedKeys.delete(event.code);
 	sendControl({ type: "key", key: virtualKey, down: false });
 });
 
