@@ -81,6 +81,8 @@ for (let i = 1; i <= 12; i++)
 	KEY_MAP[`F${i}`] = 0x6F + i;
 
 let ws;
+let reconnectTimer = 0;
+let sessionEnded = false;
 let monitors = [];
 let selectedMonitor = 0;
 let received = 0;
@@ -202,6 +204,20 @@ function handleControlMessage(text) {
 	} catch {
 		return;
 	}
+	
+	if (msg.type === "session" && msg.state === "ended") {
+		sessionEnded = true;
+		
+		if (reconnectTimer) {
+			clearTimeout(reconnectTimer);
+			reconnectTimer = 0;
+		}
+		
+		monitorEl.disabled = true;
+		releaseAllInputs();
+		setStatus(msg.reason ? `Session ended - ${msg.reason}` : "Session ended", "err");
+		return;
+	}
 
 	if (msg.type !== "monitors") return;
 
@@ -302,14 +318,16 @@ function releaseButton(button) {
 }
 
 function releaseAllButtons() {
-	for (const button of pressedButtons)
-		sendControl({ type: "button", button, down: false });
+	if(!sessionEnded)
+		for (const button of pressedButtons)
+			sendControl({ type: "button", button, down: false });
 	pressedButtons.clear();
 }
 
 function releaseAllKeys() {
-	for (const key of pressedKeys.values())
-		sendControl({ type: "key", key, down: false });
+	if(!sessionEnded)
+		for (const key of pressedKeys.values())
+			sendControl({ type: "key", key, down: false });
 	pressedKeys.clear();
 }
 
@@ -543,6 +561,9 @@ function vkFromKey(key) {
 }
 
 function connect() {
+	if(sessionEnded)
+		return;
+	
 	setStatus("Connecting...");
 	monitorEl.disabled = true;
 
@@ -555,10 +576,16 @@ function connect() {
 	}
 
 	ws.onclose = () => {
-		setStatus("Disconnected — retrying...", "err");
 		monitorEl.disabled = true;
 		releaseAllInputs();
-		setTimeout(connect, 1500);
+		
+		if (sessionEnded)
+			return;
+		
+		setStatus("Disconnected — retrying...", "err");
+		if(reconnectTimer)
+			clearTimeout(reconnectTimer);
+		reconnectTimer = setTimeout(connect, 1500);
 	};
 
 	ws.onmessage = async (event) => {

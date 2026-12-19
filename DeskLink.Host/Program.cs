@@ -123,7 +123,7 @@ try
 		{
 			await ViewerSession.RunAsync(listener, certificate, pin, status, cts.Token);
 		}
-		catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
+		catch (Exception ex) when (ex is AuthenticationException or IOException or InvalidDataException or OperationCanceledException)
 		{
 			Console.WriteLine($"Viewer disconnected: {ex.Message}");
 			if (ex is OperationCanceledException)

@@ -117,62 +117,72 @@ internal static class ViewerSession
 		using JpegFrameEncoder encoder = new(80);
 		IInputInjector injector = new Win32InputInjector();
 		
-		IReadOnlyList<MonitorInfo> monitors = capture.Monitors;
-		if(monitors.Count == 0)
-		{
-			status.SetError("No monitors available to capture.");
-			return;
-		}
-		
-		int selectedMonitor = HostOptions.MonitorIndex;
-		if(selectedMonitor < 0 || selectedMonitor >= monitors.Count)
-		{
-			Console.WriteLine($"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
-			selectedMonitor = 0;
-		}
-		
-		await MessageWriter.WriteAsync(
-			stream,
-			MessageType.ScreenInfo,
-			MonitorInfoCodec.Serialize(monitors, selectedMonitor),
-			ct
-		);
-		status.Authenticated(monitors.Count, selectedMonitor);
-		
-		using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		CursorSuppressionState cursorState = new();
-		
-		Task controlTask = ReadControlAsync(
-			stream,
-			monitors,
-			injector,
-			cursorState,
-			status,
-			index => Volatile.Write(ref selectedMonitor, index),
-			sessionCts
-		);
-
 		try
 		{
-			await SendFramesAsync(
+			IReadOnlyList<MonitorInfo> monitors = capture.Monitors;
+			if(monitors.Count == 0)
+			{
+				status.SetError("No monitors available to capture.");
+				return;
+			}
+			
+			int selectedMonitor = HostOptions.MonitorIndex;
+			if(selectedMonitor < 0 || selectedMonitor >= monitors.Count)
+			{
+				Console.WriteLine($"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
+				selectedMonitor = 0;
+			}
+			
+			await MessageWriter.WriteAsync(
 				stream,
-				capture,
-				encoder,
-				() => Volatile.Read(ref selectedMonitor),
-				cursorState,
-				sessionCts.Token
+				MessageType.ScreenInfo,
+				MonitorInfoCodec.Serialize(monitors, selectedMonitor),
+				ct
 			);
-		}
-		catch (OperationCanceledException) when (!ct.IsCancellationRequested) {  }
-		finally
-		{
-			sessionCts.Cancel();
+			status.Authenticated(monitors.Count, selectedMonitor);
+			
+			using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			CursorSuppressionState cursorState = new();
+			
+			Task controlTask = ReadControlAsync(
+				stream,
+				monitors,
+				injector,
+				cursorState,
+				status,
+				index => Volatile.Write(ref selectedMonitor, index),
+				sessionCts
+			);
 
 			try
 			{
-				await controlTask;
+				await SendFramesAsync(
+					stream,
+					capture,
+					encoder,
+					() => Volatile.Read(ref selectedMonitor),
+					cursorState,
+					sessionCts.Token
+				);
 			}
-			catch (OperationCanceledException) {  }
+			catch (OperationCanceledException) when (!ct.IsCancellationRequested) {  }
+			finally
+			{
+				if(ct.IsCancellationRequested)
+					await TrySendDisconnectAsync(stream);
+				
+				sessionCts.Cancel();
+
+				try
+				{
+					await controlTask;
+				}
+				catch (OperationCanceledException) {  }
+			}
+		}
+		finally
+		{
+			injector.ReleaseAll();
 		}
 	}
 	
@@ -266,6 +276,10 @@ internal static class ViewerSession
 						
 						cursorState.SetSuppressWhileMoving(message.Payload[0] != 0);
 						break;
+					case MessageType.ReleaseInputs:
+						Util.WriteLineVerbose("Viewer released all inputs.");
+						injector.ReleaseAll();
+						break;
 					default:
 						Util.WriteLineVerbose($"Ignoring unexpected control message {message.Header.Type}.");
 						break;
@@ -299,6 +313,25 @@ internal static class ViewerSession
 				return monitors[i];
 		
 		return null;
+	}
+	
+	private static async Task TrySendDisconnectAsync(SslStream stream)
+	{
+		using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(1));
+
+		try
+		{
+			await MessageWriter.WriteAsync(
+				stream,
+				MessageType.Disconnect,
+				ReadOnlyMemory<byte>.Empty,
+				timeoutCts.Token
+			);
+		}
+		catch(Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+		{
+			Console.WriteLine($"[warn] Could not send Disconnect to Viewer: {ex.Message}");
+		}
 	}
 
 	const int CURSOR_SUPPRESS_MS = 400;

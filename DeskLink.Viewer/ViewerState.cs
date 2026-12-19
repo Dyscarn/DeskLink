@@ -5,6 +5,11 @@ namespace DeskLink.Viewer;
 sealed class ViewerState
 {
 	private int _selectedMonitor;
+	private string? _endReason;
+	private int _ended;
+	
+	public bool Ended => Volatile.Read(ref _ended) != 0;
+	public string? EndReason => Volatile.Read(ref _endReason);
 	
 	public ViewerState(IReadOnlyList<MonitorInfo> monitors, int selectedMonitor)
 	{
@@ -23,5 +28,11 @@ sealed class ViewerState
 		
 		Volatile.Write(ref _selectedMonitor, index);
 		return true;
+	}
+	
+	public void End(string reason)
+	{
+		Volatile.Write(ref _endReason, reason);
+		Volatile.Write(ref _ended, 1);
 	}
 }

@@ -7,7 +7,7 @@ namespace DeskLink.Viewer;
 
 internal static class FrameReceiver
 {
-	public static async Task ReceiveAsync(SslStream stream, FrameHub hub, CancellationToken ct)
+	public static async Task<string?> ReceiveAsync(SslStream stream, FrameHub hub, CancellationToken ct)
 	{
 		int frameCount = 0;
 		long bytesSinceReport = 0;
@@ -19,10 +19,7 @@ internal static class FrameReceiver
 			Message message = await MessageReader.ReadAsync(stream, ct);
 			
 			if(message.Header.Type == MessageType.Disconnect)
-			{
-				Console.WriteLine("Host ended the session.");
-				return;
-			}
+				return "Host ended the session.";
 			
 			if(message.Header.Type != MessageType.ScreenFrame)
 			{
@@ -67,5 +64,7 @@ internal static class FrameReceiver
 				lastReport = now;
 			}
 		}
+		
+		return null;
 	}
 }

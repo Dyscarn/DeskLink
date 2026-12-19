@@ -252,6 +252,12 @@ app.Map("/ws", async context =>
 
 	try
 	{
+		if (state.Ended)
+		{
+			await TrySendSessionEndedAsync(ws, state.EndReason ?? "Session ended.");
+			return;
+		}
+		
 		byte[] monitorListJson = JsonSerializer.SerializeToUtf8Bytes(
 			new
 			{
@@ -265,7 +271,7 @@ app.Map("/ws", async context =>
 		await ws.SendAsync(monitorListJson, WebSocketMessageType.Text, true, wsCts.Token);
 
 		Task sendTask = SendFramesAsync(ws, hub, wsCts.Token);
-		Task receiveTask = ReceiveControlAsync(ws, state, stream, writeLock, wsCts.Token);
+		Task receiveTask = ReceiveControlAsync(ws, state, stream, writeLock, wsCts.Token, cts.Token);
 
 		await Task.WhenAny(sendTask, receiveTask);
 		wsCts.Cancel();
@@ -278,39 +284,91 @@ app.Map("/ws", async context =>
 		catch (WebSocketException) { }
 		catch (IOException) { }
 		catch (ObjectDisposedException) { }
+		
+		string? endedReason = state.Ended ? state.EndReason ?? "Session ended." : cts.IsCancellationRequested ? "Viewer shut down." : null;
+		if(endedReason != null && ws.State == WebSocketState.Open)
+			await TrySendSessionEndedAsync(ws, endedReason);
 	}
 	catch (OperationCanceledException) { }
 	catch (WebSocketException) { }
 	catch (IOException) { }
 	catch (ObjectDisposedException) { }
+	finally
+	{
+		if(!state.Ended && !cts.IsCancellationRequested)
+			await TrySendReleaseInputsAsync(stream, writeLock);
+		
+		await TryCloseWebSocketAsync(ws);
+	}
 });
 
-await app.StartAsync();
-
-Process.Start(new ProcessStartInfo("http://127.0.0.1:5080") { UseShellExecute = true });
+bool appStarted = false;
 try
 {
-	await FrameReceiver.ReceiveAsync(stream, hub, cts.Token);
-}
-catch (OperationCanceledException) {  }
-catch (EndOfStreamException)
-{
-	Console.WriteLine("Host closed the connection.");
-}
-catch(IOException ex)
-{
-	Console.WriteLine($"Connection lost: {ex.Message}");
-}
-catch(InvalidDataException ex)
-{
-	Console.WriteLine($"Protocol error: {ex.Message}");
+	await app.StartAsync();
+	appStarted = true;
+	Process.Start(new ProcessStartInfo("http://127.0.0.1:5080") { UseShellExecute = true });
+	
+	string endReason = "Session ended.";
+	try
+	{
+		endReason = await FrameReceiver.ReceiveAsync(stream, hub, cts.Token) ?? "Session ended.";
+	}
+	catch (OperationCanceledException) when (cts.IsCancellationRequested)
+	{
+		endReason = "Viewer shut down.";
+	}
+	catch (EndOfStreamException)
+	{
+		endReason = "Host closed the connection.";
+		Console.WriteLine(endReason);
+	}
+	catch(IOException ex)
+	{
+		endReason = $"Connection lost: {ex.Message}";
+		Console.WriteLine(endReason);
+	}
+	catch(InvalidDataException ex)
+	{
+		endReason = $"Protocol error: {ex.Message}";
+		Console.WriteLine(endReason);
+	}
+	finally
+	{
+		if(cts.IsCancellationRequested)
+			await TrySendDisconnectAsync(stream, writeLock);
+		
+		state.End(endReason);
+		hub.Writer.TryComplete();
+	}
+
+	if (!cts.IsCancellationRequested)
+	{
+		Console.WriteLine("Session ended. Viewer UI is still available; press Ctrl+C to exit.");
+		try
+		{
+			await Task.Delay(Timeout.Infinite, cts.Token);
+		}
+		catch(OperationCanceledException) {  }
+	}
 }
 finally
 {
-	hub.Writer.TryComplete();
+	if (appStarted)
+	{
+		try
+		{
+			using CancellationTokenSource stopCts = new(TimeSpan.FromSeconds(5));
+			await app.StopAsync(stopCts.Token);
+		}
+		catch(Exception ex)
+		{
+			Console.WriteLine($"[warn] Viewer UI shutdown: {ex.Message}");
+		}
+	}
+	
+	await app.DisposeAsync();
 }
-
-await app.StopAsync();
 
 static async Task SendFramesAsync(WebSocket ws, FrameHub hub, CancellationToken ct)
 {
@@ -323,7 +381,8 @@ static async Task ReceiveControlAsync(
 	ViewerState state,
 	SslStream stream,
 	SemaphoreSlim writeLock,
-	CancellationToken ct)
+	CancellationToken ct,
+	CancellationToken hostCt)
 {
 	byte[] buffer = new byte[1024];
 	using MemoryStream messageBuffer = new();
@@ -395,25 +454,25 @@ static async Task ReceiveControlAsync(
 			switch (typeElement.GetString())
 			{
 				case "select":
-					await HandleSelectAsync(root, state, stream, writeLock, ct);
+					await HandleSelectAsync(root, state, stream, writeLock, hostCt);
 					break;
 				case "move":
-					await HandleMoveAsync(root, state, stream, writeLock, ct);
+					await HandleMoveAsync(root, state, stream, writeLock, hostCt);
 					break;
 				case "button":
-					await HandleButtonAsync(root, stream, writeLock, ct);
+					await HandleButtonAsync(root, stream, writeLock, hostCt);
 					break;
 				case "wheel":
-					await HandleWheelAsync(root, stream, writeLock, ct);
+					await HandleWheelAsync(root, stream, writeLock, hostCt);
 					break;
 				case "key":
-					await HandleKeyAsync(root, stream, writeLock, ct);
+					await HandleKeyAsync(root, stream, writeLock, hostCt);
 					break;
 				case "text":
-					await HandleTextAsync(root, stream, writeLock, ct);
+					await HandleTextAsync(root, stream, writeLock, hostCt);
 					break;
 				case "cursor":
-					await HandleCursorAsync(root, stream, writeLock, ct);
+					await HandleCursorAsync(root, stream, writeLock, hostCt);
 					break;
 			}
 		}
@@ -573,5 +632,87 @@ static async Task SendToHostAsync(
 	finally
 	{
 		writeLock.Release();
+	}
+}
+
+static async Task TrySendDisconnectAsync(SslStream stream, SemaphoreSlim writeLock)
+{
+	using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(2));
+	try
+	{
+		await writeLock.WaitAsync(timeoutCts.Token);
+		try
+		{
+			await MessageWriter.WriteAsync(stream, MessageType.Disconnect, ReadOnlyMemory<byte>.Empty, timeoutCts.Token);
+		}
+		finally
+		{
+			writeLock.Release();
+		}
+	}
+	catch(Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+	{
+		Console.WriteLine($"[warn] Could not send Disconnect to Host: {ex.Message}");
+	}
+}
+
+static async Task TrySendReleaseInputsAsync(SslStream stream, SemaphoreSlim writeLock)
+{
+	using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(2));
+	try
+	{
+		await writeLock.WaitAsync(timeoutCts.Token);
+		try
+		{
+			await MessageWriter.WriteAsync(stream, MessageType.ReleaseInputs, ReadOnlyMemory<byte>.Empty, timeoutCts.Token);
+		}
+		finally
+		{
+			writeLock.Release();
+		}
+	}
+	catch(Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+	{
+		Console.WriteLine($"[warn] Could not send ReleaseInputs: {ex.Message}");
+	}
+}
+
+static async Task TrySendSessionEndedAsync(WebSocket ws, string reason)
+{
+	if(ws.State != WebSocketState.Open)
+		return;
+	
+	using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(2));
+	try
+	{
+		byte[] message = JsonSerializer.SerializeToUtf8Bytes(new
+		{
+			type = "session",
+			state = "ended",
+			reason,
+		});
+		
+		await ws.SendAsync(message, WebSocketMessageType.Text, true, timeoutCts.Token);
+		await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Session ended", timeoutCts.Token);
+	}
+	catch(Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException or InvalidOperationException)
+	{
+		Util.WriteLineVerbose($"[warn] Could not notify browser of session end: {ex.Message}");
+	}
+}
+
+static async Task TryCloseWebSocketAsync(WebSocket ws)
+{
+	if(ws.State != WebSocketState.None)
+		return;
+	
+	using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(1));
+	try
+	{
+		await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeoutCts.Token);
+	}
+	catch(Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException or InvalidOperationException)
+	{
+		Util.WriteLineVerbose($"[warn] Could not close browser WebSocket: {ex.Message}");
 	}
 }

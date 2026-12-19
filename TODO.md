@@ -34,7 +34,7 @@
 	- [x] Cursor visibility modes
 	- [ ] Elaborate UI
 	- [ ] Reconnection handling
-	- [ ] Session start/end lifecycle
+	- [x] Session start/end lifecycle
 	- [ ] Frame pacing & bandwidth adaptation
 	- [ ] Logging / diagnostics
 - [ ] Phase 4 - Optional / Stretch
