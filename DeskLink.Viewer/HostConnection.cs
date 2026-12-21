@@ -159,7 +159,7 @@ sealed class HostConnection : IAsyncDisposable
 				throw new IOException("Timed out during the TLS handshake.");
 			}
 
-			Console.WriteLine("TLS established.");
+			Log.Verbose("auth", "TLS established.");
 
 			if(firstConnection && !ConfirmFirstConnection(pendingFingerprint))
 				throw new ViewerFatalException("The host's fingerprint was rejected.");

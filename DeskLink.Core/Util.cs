@@ -12,18 +12,7 @@ public class Util
 	/// This prints in a different format than normal printing.
 	/// </summary>
 	/// <param name="line">The line to print.</param>
-	public static void WriteLineVerbose(string line)
-	{
-		if (!CoreOptions.Verbose)
-			return;
-
-		lock (_LogLock)
-		{
-			Console.ForegroundColor = ConsoleColor.Green;
-			Console.WriteLine(line);
-			Console.ResetColor();
-		}
-	}
+	public static void WriteLineVerbose(string line) => Log.Verbose("util", line);
 
 	/// <summary>
 	/// Prints multiple lines to the console.
@@ -37,7 +26,7 @@ public class Util
 				WriteLineVerbose(line);
 		else
 			foreach (string line in lines)
-				Console.WriteLine(line);
+				Log.Info("util", line);
 	}
 
 	/// <summary>

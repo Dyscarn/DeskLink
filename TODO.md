@@ -36,7 +36,7 @@
 	- [x] Reconnection handling
 	- [x] Session start/end lifecycle
 	- [x] Frame pacing & bandwidth adaptation
-	- [ ] Logging / diagnostics
+	- [x] Logging / diagnostics
 - [ ] Phase 4 - Optional / Stretch
 	- [ ] Linux host
 		- [ ] Extract platform abstractions

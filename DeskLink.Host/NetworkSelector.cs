@@ -1,4 +1,5 @@
 using System.Net;
+using DeskLink.Core;
 
 namespace DeskLink.Host;
 
@@ -28,7 +29,7 @@ internal static class NetworkSelector
 		if(candidates.Count == 1 || Console.IsInputRedirected)
 			return candidates[0].Address;
 		
-		Console.WriteLine("Select the network to host DeskLink on:");
+		Log.Info("network_selector", "Select the network to host DeskLink on:");
 		for(int i = 0; i < candidates.Count; i++)
 		{
 			AuthenticationUtil.LanCandidate c = candidates[i];
@@ -46,7 +47,7 @@ internal static class NetworkSelector
 			if(int.TryParse(line, out int pick) && pick >= 1 && pick <= candidates.Count)
 				return candidates[pick - 1].Address;
 			
-			Console.WriteLine("Invalid choice.");
+			Log.Info("network_selector", "Invalid choice.");
 		}
 	}
 }

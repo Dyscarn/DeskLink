@@ -31,7 +31,7 @@ internal static class ViewerSession
 		client.NoDelay = true;
 		SocketTuning.EnableTcpKeepAlive(client);
 		status.ViewerConnected(client.Client.RemoteEndPoint?.ToString() ?? "unknown");
-		Console.WriteLine("Viewer conectado!");
+		Log.Info("session", "Viewer connected!");
 		await using NetworkStream networkStream = client.GetStream();
 		await using SslStream stream = new(networkStream);
 
@@ -48,8 +48,7 @@ internal static class ViewerSession
 				}
 			);
 
-			Console.WriteLine("TLS established.");
-			Console.WriteLine();
+			Log.Info("session", "TLS established.\n");
 		}
 		catch (Exception ex) when (ex is AuthenticationException or IOException)
 		{
@@ -66,7 +65,7 @@ internal static class ViewerSession
 		challenge.CopyTo(payload, 32);
 
 		await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, payload);
-		Console.WriteLine("Auth challenge sent.");
+		Log.Info("session", "Auth challenge sent.");
 
 		byte[] expectedResponse = AuthenticationUtil.ComputePinProof(pin, challenge, certHash);
 		bool authenticated = false;
@@ -94,7 +93,7 @@ internal static class ViewerSession
 				break;
 			}
 
-			Console.WriteLine($"Invalid PIN attempt {attempt}/5.");
+			Log.Info("session", $"Invalid PIN attempt {attempt}/5.");
 
 			await MessageWriter.WriteAsync(
 				stream,
@@ -113,7 +112,7 @@ internal static class ViewerSession
 			return;
 		}
 
-		Console.WriteLine("Successful authentication.");
+		Log.Info("session", "Successful authentication.");
 
 		await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."), ct);
 
@@ -133,7 +132,7 @@ internal static class ViewerSession
 			int selectedMonitor = HostOptions.MonitorIndex;
 			if(selectedMonitor < 0 || selectedMonitor >= monitors.Count)
 			{
-				Console.WriteLine($"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
+				Log.Warn("session", $"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
 				selectedMonitor = 0;
 			}
 			
@@ -164,6 +163,7 @@ internal static class ViewerSession
 					stream,
 					capture,
 					encoder,
+					status,
 					() => Volatile.Read(ref selectedMonitor),
 					cursorState,
 					sessionCts.Token
@@ -210,7 +210,7 @@ internal static class ViewerSession
 				switch (message.Header.Type)
 				{
 					case MessageType.Disconnect:
-						Console.WriteLine("Viewer ended the session.");
+						Log.Info("session", "Viewer ended the session.");
 						sessionCts.Cancel();
 						return;
 					case MessageType.SelectMonitor:
@@ -223,11 +223,11 @@ internal static class ViewerSession
 						int index = BinaryPrimitives.ReadUInt16BigEndian(message.Payload);
 						if(index < 0 || index >= monitors.Count)
 						{
-							Console.WriteLine($"[warn] Viewer selected unknown monitor {index}.");
+							Log.Info("warn", $"[warn] Viewer selected unknown monitor {index}.");
 							break;
 						}
 						
-						Console.WriteLine($"Viewer selected monitor {index}.");
+						Log.Info("warn", $"Viewer selected monitor {index}.");
 						selectMonitor(index);
 						status.SelectMonitor(index);
 						break;
@@ -334,7 +334,7 @@ internal static class ViewerSession
 		}
 		catch(Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
 		{
-			Console.WriteLine($"[warn] Could not send Disconnect to Viewer: {ex.Message}");
+			Log.Warn("session", $"[warn] Could not send Disconnect to Viewer: {ex.Message}");
 		}
 	}
 
@@ -343,6 +343,7 @@ internal static class ViewerSession
 		SslStream stream,
 		DxgiScreenCapture capture,
 		JpegFrameEncoder encoder,
+		HostStatus status,
 		Func<int> getMonitor,
 		CursorSuppressionState cursorState,
 		CancellationToken ct)
@@ -374,7 +375,7 @@ internal static class ViewerSession
 			{
 				if(activeMonitor != -1)
 				{
-					Console.WriteLine($"Switching capture to monitor {monitor}.");
+					Log.Info("session", $"Switching capture to monitor {monitor}.");
 					capture.ResetMonitor(monitor);
 				}
 				
@@ -413,7 +414,8 @@ internal static class ViewerSession
 				}
 				catch(OperationCanceledException) when (!ct.IsCancellationRequested)
 				{
-					Console.WriteLine($"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
+					status.AddEvent("warn", "Frame writes stalled; ending the session.");
+					Log.Info("session", $"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
 					throw;
 				}
 				finally
@@ -457,6 +459,16 @@ internal static class ViewerSession
 					HostOptions.Quality,
 					HostOptions.BitrateKbps
 				));
+				
+				double actualFps = sent / elapsedSec;
+
+				status.UpdateStream(new HostStreamStats(
+					tuner.Quality,
+					actualFps,
+					sentBytes / elapsedSec,
+					sent,
+					skipped,
+					avgWorkMs));
 				
 				targetFps = tuner.TargetFps;
 				if (encoder.Quality != tuner.Quality)

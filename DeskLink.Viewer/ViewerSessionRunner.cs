@@ -81,7 +81,7 @@ internal static class ViewerSessionRunner
 				state.SetReconnecting(reason, attempt);
 				retryDelayMs = Math.Min(MAX_BACKOFF_MS, 1_000 * (1 << Math.Min(attempt - 1, 4)));
 
-				Console.WriteLine($"[reconnect] {reason} Retrying in {retryDelayMs / 1000.0:0.#}s (attempt {attempt})...");
+				Log.Warn("viewer", $"[reconnect] {reason} Retrying in {retryDelayMs / 1000.0:0.#}s (attempt {attempt})...");
 			}
 			catch(Exception ex)
 			{

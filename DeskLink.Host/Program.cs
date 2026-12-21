@@ -85,7 +85,7 @@ status.Initialize(pin, fingerprint, listener.LocalEndpoint.ToString() ?? "", rea
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder();
 builder.WebHost.UseUrls($"http://127.0.0.1:{HostOptions.UiPort}");
-builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Warning);
 
 WebApplication app = builder.Build();
 app.UseDefaultFiles();

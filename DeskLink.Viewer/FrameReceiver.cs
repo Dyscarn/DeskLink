@@ -58,7 +58,7 @@ internal static class FrameReceiver
 				long droppedNow = hub.Dropped;
 				long droppedThisSecond = droppedNow - lastDropped;
 				lastDropped = droppedNow;
-				Util.WriteLineVerbose($"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpegLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
+				Log.Info("stream", $"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpegLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
 				frameCount = 0;
 				bytesSinceReport = 0;
 				lastReport = now;
