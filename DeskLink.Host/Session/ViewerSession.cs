@@ -118,7 +118,7 @@ internal static class ViewerSession
 		await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."), ct);
 
 		using DxgiScreenCapture capture = new();
-		using JpegFrameEncoder encoder = new(80);
+		using JpegFrameEncoder encoder = new(HostOptions.Quality);
 		IInputInjector injector = new Win32InputInjector();
 		
 		try
@@ -361,7 +361,10 @@ internal static class ViewerSession
 		
 		double maxFps = HostOptions.TargetFps;
 		double targetFps = maxFps;
-		const double MinFps = 10.0;
+		StreamTuner tuner = new(HostOptions.Quality, maxFps);
+		
+		long nextFrameAt = Stopwatch.GetTimestamp();
+		long sentBytes = 0;
 
 		while (!ct.IsCancellationRequested)
 		{
@@ -380,6 +383,7 @@ internal static class ViewerSession
 				lastDrewCursor = false;
 			}
 			
+			long frameTicks = (long)(Stopwatch.Frequency / targetFps);
 			long frameStart = Stopwatch.GetTimestamp();
 			long t0 = sw.ElapsedMilliseconds;
 			int suppressRemaining = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS);
@@ -393,65 +397,75 @@ internal static class ViewerSession
 			if(frame is null || (ReferenceEquals(frame, lastSent) && cursorVisibilityChanged))
 			{
 				skipped++;
-				await Task.Delay(15, ct);
-				continue;
 			}
-			
-			CapturedFrame encodedFrame = drawCursor ? frame : frame with { Cursor = null };
-			bool hostCursorVisible = drawCursor && frame.Cursor is { Visible: true };
-			
-			using SKData data = encoder.Encode(encodedFrame);
-			long t2 = sw.ElapsedMilliseconds;
-			
-			try
+			else
 			{
-				writeCts.CancelAfter(WRITE_TIMEOUT_MS);
-				await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
+				CapturedFrame encodedFrame = drawCursor ? frame : frame with { Cursor = null };
+				bool hostCursorVisible = drawCursor && frame.Cursor is { Visible: true };
+				
+				using SKData data = encoder.Encode(encodedFrame);
+				long t2 = sw.ElapsedMilliseconds;
+				
+				try
+				{
+					writeCts.CancelAfter(WRITE_TIMEOUT_MS);
+					await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
+				}
+				catch(OperationCanceledException) when (!ct.IsCancellationRequested)
+				{
+					Console.WriteLine($"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
+					throw;
+				}
+				finally
+				{
+					writeCts.CancelAfter(Timeout.Infinite);
+				}
+				
+				long t3 = sw.ElapsedMilliseconds;
+				
+				captureMs += t1 - t0;
+				encodeMs += t2 - t1;
+				writeMs += t3 - t2;
+				sent++;
+				sentBytes += data.AsSpan().Length;
+				lastSent = frame;
+				lastDrewCursor = drawCursor;
 			}
-			catch(OperationCanceledException) when (!ct.IsCancellationRequested)
-			{
-				Console.WriteLine($"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
-				throw;
-			}
-			finally
-			{
-				writeCts.CancelAfter(Timeout.Infinite);
-			}
 			
-			long t3 = sw.ElapsedMilliseconds;
+			nextFrameAt += frameTicks;
+			long nowTicks = Stopwatch.GetTimestamp();
+			long behind = nowTicks - nextFrameAt;
 			
-			captureMs += t1 - t0;
-			encodeMs += t2 - t1;
-			writeMs += t3 - t2;
-			sent++;
-			lastSent = frame;
-			lastDrewCursor = drawCursor;
-			
-			double budgetMs = 1000.0 / targetFps;
-			double elapsedMs = (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency;
-			double remainingMs = budgetMs - elapsedMs;
-			
-			if(remainingMs > 1)
-				await Task.Delay(TimeSpan.FromMilliseconds(remainingMs), ct);
+			if (behind > frameTicks * 2)
+				nextFrameAt = nowTicks;
+			else if (nextFrameAt > nowTicks)
+				await Task.Delay(TimeSpan.FromMilliseconds((nextFrameAt - nowTicks) * 1000.0 / Stopwatch.Frequency), ct);
 			
 			long now = Environment.TickCount64;
 			if(now - lastStats >= 1000)
 			{
+				double elapsedSec = (now - lastStats) / 1000.0;
 				double avgWorkMs = sent > 0 ? (double)(encodeMs + writeMs) / sent : 0;
 				
-				if(sent >= 5 && avgWorkMs > 0)
-				{
-					double budget = 1000.0 / targetFps;
-					
-					if(avgWorkMs > budget)
-						targetFps = Math.Max(MinFps, targetFps - 2);
-					else if(avgWorkMs < budget * 0.6)
-						targetFps = Math.Min(maxFps, targetFps + 1);
-				}
+				tuner.Update(new StreamSample(
+					avgWorkMs,
+					1000.0 / targetFps,
+					sentBytes / elapsedSec,
+					10,
+					(int)maxFps,
+					30,
+					HostOptions.Quality,
+					HostOptions.BitrateKbps
+				));
 				
-				Util.WriteLineVerbose($"sent {sent} skipped {skipped} | monitor {activeMonitor} | target {targetFps:0} fps | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
+				targetFps = tuner.TargetFps;
+				if (encoder.Quality != tuner.Quality)
+					encoder.Quality = tuner.Quality;
+				
+				Util.WriteLineVerbose($"sent {sent} skipped {skipped} | monitor {activeMonitor} | q {tuner.Quality} | target {targetFps:0} fps | {sentBytes / elapsedSec / 1024:0} KB/s | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms");
 				
 				sent = skipped = 0;
+				sentBytes = 0;
 				captureMs = encodeMs = writeMs = 0;
 				lastStats = now;
 			}

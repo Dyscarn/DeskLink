@@ -8,10 +8,15 @@ namespace DeskLink.Core.Capture;
 /// </summary>
 public sealed class JpegFrameEncoder : IFrameEncoder
 {
-	private readonly int _quality;
+	private int _quality;
+	public int Quality
+	{
+		get => _quality;
+		set => _quality = Math.Clamp(value, 20, 95);
+	}
 	private SKBitmap? _bitmap;
 
-	public JpegFrameEncoder(int quality = 85) => _quality = quality;
+	public JpegFrameEncoder(int quality = 85) => _quality = Math.Clamp(quality, 20, 95);
 
 	public SKData Encode(CapturedFrame f)
 	{
