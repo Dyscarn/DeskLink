@@ -10,6 +10,7 @@ const keyboardSink = document.getElementById("keyboard-sink");
 const cursorModeEl = document.getElementById("cursor-mode");
 const fullscreenBtn = document.getElementById("fullscreen-btn");
 const exitFullscreenBtn = document.getElementById("exit-fullscreen-btn");
+const exitFullscreenResizeEl = document.getElementById("exit-fullscreen-resize");
 
 const WHEEL_DELTA = 120;
 const CURSOR_MOVE_MS = 500;
@@ -196,7 +197,138 @@ function toggleFullscreen() {
 }
 
 fullscreenBtn.addEventListener("click", toggleFullscreen);
-exitFullscreenBtn.addEventListener("click", exitFullscreen);
+const EXIT_DRAG_THRESHOLD = 4;
+const EXIT_MIN_WIDTH = 96;
+const EXIT_MIN_HEIGHT = 32;
+
+let exitDrag = null;
+let exitResize = null;
+let exitDragMoved = false;
+
+function clampExitButton() {
+	if (!isFullscreen() || !exitFullscreenBtn.style.left)
+		return;
+
+	const rect = exitFullscreenBtn.getBoundingClientRect();
+	const maxLeft = Math.max(0, window.innerWidth - rect.width);
+	const maxTop = Math.max(0, window.innerHeight - rect.height);
+
+	exitFullscreenBtn.style.left = `${Math.min(Math.max(0, rect.left), maxLeft)}px`;
+	exitFullscreenBtn.style.top = `${Math.min(Math.max(0, rect.top), maxTop)}px`;
+	exitFullscreenBtn.style.right = "auto";
+}
+
+exitFullscreenBtn.addEventListener("click", (event) => {
+	if (exitDragMoved) {
+		exitDragMoved = false;
+		event.preventDefault();
+		return;
+	}
+
+	exitFullscreen();
+});
+
+exitFullscreenBtn.addEventListener("pointerdown", (event) => {
+	if (event.target === exitFullscreenResizeEl || event.button !== 0 || !isFullscreen())
+		return;
+
+	const rect = exitFullscreenBtn.getBoundingClientRect();
+
+	exitDrag = {
+		pointerId: event.pointerId,
+		startX: event.clientX,
+		startY: event.clientY,
+		startLeft: rect.left,
+		startTop: rect.top,
+		moved: false,
+	};
+	exitDragMoved = false;
+	exitFullscreenBtn.classList.add("dragging");
+
+	try {
+		exitFullscreenBtn.setPointerCapture(event.pointerId);
+	} catch {
+		// pointer capture is best-effort
+	}
+});
+
+exitFullscreenResizeEl.addEventListener("pointerdown", (event) => {
+	if (event.button !== 0 || !isFullscreen())
+		return;
+
+	event.preventDefault();
+	event.stopPropagation();
+	exitDragMoved = true;
+
+	const rect = exitFullscreenBtn.getBoundingClientRect();
+
+	exitResize = {
+		pointerId: event.pointerId,
+		startX: event.clientX,
+		startY: event.clientY,
+		startWidth: rect.width,
+		startHeight: rect.height,
+		left: rect.left,
+		top: rect.top,
+	};
+
+	try {
+		exitFullscreenResizeEl.setPointerCapture(event.pointerId);
+	} catch {
+		// pointer capture is best-effort
+	}
+});
+
+window.addEventListener("pointermove", (event) => {
+	if (exitResize && event.pointerId === exitResize.pointerId) {
+		const maxWidth = Math.max(EXIT_MIN_WIDTH, window.innerWidth - exitResize.left);
+		const maxHeight = Math.max(EXIT_MIN_HEIGHT, window.innerHeight - exitResize.top);
+		const width = Math.min(maxWidth, Math.max(EXIT_MIN_WIDTH, exitResize.startWidth + event.clientX - exitResize.startX));
+		const height = Math.min(maxHeight, Math.max(EXIT_MIN_HEIGHT, exitResize.startHeight + event.clientY - exitResize.startY));
+
+		exitFullscreenBtn.style.width = `${width}px`;
+		exitFullscreenBtn.style.height = `${height}px`;
+		exitFullscreenBtn.style.fontSize = `${Math.max(11, Math.min(32, height * 0.38))}px`;
+		return;
+	}
+
+	if (!exitDrag || event.pointerId !== exitDrag.pointerId)
+		return;
+
+	const dx = event.clientX - exitDrag.startX;
+	const dy = event.clientY - exitDrag.startY;
+
+	if (!exitDrag.moved && Math.hypot(dx, dy) < EXIT_DRAG_THRESHOLD)
+		return;
+
+	exitDrag.moved = true;
+	exitDragMoved = true;
+
+	const rect = exitFullscreenBtn.getBoundingClientRect();
+	const maxLeft = Math.max(0, window.innerWidth - rect.width);
+	const maxTop = Math.max(0, window.innerHeight - rect.height);
+	const left = Math.min(maxLeft, Math.max(0, exitDrag.startLeft + dx));
+	const top = Math.min(maxTop, Math.max(0, exitDrag.startTop + dy));
+
+	exitFullscreenBtn.style.left = `${left}px`;
+	exitFullscreenBtn.style.top = `${top}px`;
+	exitFullscreenBtn.style.right = "auto";
+});
+
+function endExitPointer(event) {
+	if (exitResize && event.pointerId === exitResize.pointerId) {
+		exitResize = null;
+		return;
+	}
+
+	if (exitDrag && event.pointerId === exitDrag.pointerId) {
+		exitDrag = null;
+		exitFullscreenBtn.classList.remove("dragging");
+	}
+}
+
+window.addEventListener("pointerup", endExitPointer);
+window.addEventListener("pointercancel", endExitPointer);
 
 document.addEventListener("fullscreenchange", () => {
 	const active = isFullscreen();
@@ -204,17 +336,24 @@ document.addEventListener("fullscreenchange", () => {
 
 	if (active) {
 		fitCanvasToStage();
+		clampExitButton();
 		keyboardSink.focus({ preventScroll: true });
 		return;
 	}
 
+	exitDrag = null;
+	exitResize = null;
+	exitFullscreenBtn.classList.remove("dragging");
 	navigator.keyboard?.unlock?.();
 	canvas.style.width = "";
 	canvas.style.height = "";
 	releaseAllInputs();
 });
 
-window.addEventListener("resize", fitCanvasToStage);
+window.addEventListener("resize", () => {
+	fitCanvasToStage();
+	clampExitButton();
+});
 
 function updateLocalCursor() {
 	let visible;

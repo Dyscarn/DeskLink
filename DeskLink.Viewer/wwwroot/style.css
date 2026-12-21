@@ -193,11 +193,61 @@ body.is-fullscreen .fs-ui {
 	display: flex;
 }
 
-.fs-ui .status,
-.fs-ui .btn {
+.fs-ui .status {
 	background: rgba(24, 28, 35, 0.85);
 }
 
-.fs-ui .btn {
-	pointer-events: auto;
+.fs-exit {
+	display: none;
+	position: fixed;
+	top: 0.6rem;
+	right: 0.6rem;
+	z-index: 11;
+	align-items: center;
+	justify-content: center;
+	padding: 0.4rem 1rem;
+	background: rgba(24, 28, 35, 0.85);
+	cursor: grab;
+	user-select: none;
+	touch-action: none;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+body.is-fullscreen .fs-exit {
+	display: flex;
+}
+
+.fs-exit.dragging {
+	cursor: grabbing;
+}
+
+.fs-exit-label {
+	pointer-events: none;
+}
+
+.fs-exit-resize {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: 16px;
+	height: 16px;
+	cursor: nwse-resize;
+	touch-action: none;
+}
+
+.fs-exit-resize::after {
+	content: "";
+	position: absolute;
+	right: 3px;
+	bottom: 3px;
+	width: 7px;
+	height: 7px;
+	border-right: 2px solid var(--muted);
+	border-bottom: 2px solid var(--muted);
+}
+
+body.is-fullscreen #screen,
+body.is-fullscreen #screen.focused {
+	outline: none;
 }

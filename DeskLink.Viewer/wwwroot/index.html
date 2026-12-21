@@ -34,8 +34,12 @@
 
 		<div id="fs-ui" class="fs-ui">
 			<span id="fs-status" class="status">Connecting...</span>
-			<button id="exit-fullscreen-btn" class="btn" type="button" title="Exit fullscreen (or hold Esc ~2s)">Exit fullscreen</button>
 		</div>
+
+		<button id="exit-fullscreen-btn" class="btn fs-exit" type="button" title="Click to exit fullscreen · drag to move · drag the corner to resize">
+			<span class="fs-exit-label">Exit fullscreen</span>
+			<span id="exit-fullscreen-resize" class="fs-exit-resize" aria-hidden="true"></span>
+		</button>
 		
 		<textarea
 			id="keyboard-sink"
