@@ -83,13 +83,24 @@ Console.WriteLine("Waiting for a viewer...");
 HostStatus status = new();
 status.Initialize(pin, fingerprint, listener.LocalEndpoint.ToString() ?? "", reachableAddresses);
 
-WebApplicationBuilder builder = WebApplication.CreateBuilder();
+string ownWebRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+
+WebApplicationBuilder builder = Directory.Exists(ownWebRoot)
+	? WebApplication.CreateBuilder(new WebApplicationOptions
+	{
+		ContentRootPath = AppContext.BaseDirectory,
+		WebRootPath = ownWebRoot,
+	}
+) : WebApplication.CreateBuilder();
 builder.WebHost.UseUrls($"http://127.0.0.1:{HostOptions.UiPort}");
 builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Warning);
 
 WebApplication app = builder.Build();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+	OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 JsonSerializerOptions statusJsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 app.MapGet("/api/status", (HttpContext context) =>
