@@ -31,6 +31,7 @@ Util.WriteLines([
 ViewerState state = new();
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
 WebApplication app = builder.Build();

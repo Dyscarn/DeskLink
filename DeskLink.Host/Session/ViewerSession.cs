@@ -431,7 +431,7 @@ internal static class ViewerSession
 						targetFps = Math.Min(maxFps, targetFps + 1);
 				}
 				
-				Console.WriteLine($"sent {sent} skipped {skipped} | monitor {activeMonitor} | target {targetFps:0} fps | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
+				Util.WriteLineVerbose($"sent {sent} skipped {skipped} | monitor {activeMonitor} | target {targetFps:0} fps | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms | {data.AsSpan().Length / 1024} KB");
 				
 				sent = skipped = 0;
 				captureMs = encodeMs = writeMs = 0;
