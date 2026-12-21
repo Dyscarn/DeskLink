@@ -206,7 +206,7 @@ function handleControlMessage(text) {
 		return;
 	}
 	
-	if (msg.type === "session" && msg.state === "ended") {
+	if (msg.type === "session") {
 		lastSessionState = msg.state;
 		
 		if (msg.state === "ended") {
