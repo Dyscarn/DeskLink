@@ -18,6 +18,8 @@ namespace DeskLink.Host.Session;
 
 internal static class ViewerSession
 {
+	private const int WRITE_TIMEOUT_MS = 5_000;
+	
 	public static async Task RunAsync(
 		TcpListener listener,
 		X509Certificate2 certificate,
@@ -345,6 +347,8 @@ internal static class ViewerSession
 		CursorSuppressionState cursorState,
 		CancellationToken ct)
 	{
+		using CancellationTokenSource writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		
 		CapturedFrame? lastSent = null;
 		bool? lastDrewCursor = null;
 		int activeMonitor = -1;
@@ -399,7 +403,21 @@ internal static class ViewerSession
 			using SKData data = encoder.Encode(encodedFrame);
 			long t2 = sw.ElapsedMilliseconds;
 			
-			await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, ct);
+			try
+			{
+				writeCts.CancelAfter(WRITE_TIMEOUT_MS);
+				await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
+			}
+			catch(OperationCanceledException) when (!ct.IsCancellationRequested)
+			{
+				Console.WriteLine($"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
+				throw;
+			}
+			finally
+			{
+				writeCts.CancelAfter(Timeout.Infinite);
+			}
+			
 			long t3 = sw.ElapsedMilliseconds;
 			
 			captureMs += t1 - t0;
