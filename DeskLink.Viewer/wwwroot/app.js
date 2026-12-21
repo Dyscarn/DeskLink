@@ -1,11 +1,15 @@
 const canvas = document.getElementById("screen");
 const ctx = canvas.getContext("2d");
+const stage = document.getElementById("stage");
 const statusEl = document.getElementById("status");
+const fsStatusEl = document.getElementById("fs-status");
 const statsEl = document.getElementById("stats");
 const placeholder = document.getElementById("placeholder");
 const monitorEl = document.getElementById("monitor");
 const keyboardSink = document.getElementById("keyboard-sink");
 const cursorModeEl = document.getElementById("cursor-mode");
+const fullscreenBtn = document.getElementById("fullscreen-btn");
+const exitFullscreenBtn = document.getElementById("exit-fullscreen-btn");
 
 const WHEEL_DELTA = 120;
 const CURSOR_MOVE_MS = 500;
@@ -129,7 +133,88 @@ let wheelHorizontal = 0;
 function setStatus(text, kind) {
 	statusEl.textContent = text;
 	statusEl.className = "status" + (kind ? " " + kind : "");
+	fsStatusEl.textContent = text;
+	fsStatusEl.className = "status" + (kind ? " " + kind : "");
 }
+
+function isFullscreen() {
+	return document.fullscreenElement != null;
+}
+
+function fitCanvasToStage() {
+	if (!isFullscreen()) {
+		canvas.style.width = "";
+		canvas.style.height = "";
+		return;
+	}
+
+	const stageWidth = stage.clientWidth;
+	const stageHeight = stage.clientHeight;
+	if (stageWidth <= 0 || stageHeight <= 0 || canvas.width <= 0 || canvas.height <= 0)
+		return;
+
+	const scale = Math.min(stageWidth / canvas.width, stageHeight / canvas.height);
+	canvas.style.width = `${Math.floor(canvas.width * scale)}px`;
+	canvas.style.height = `${Math.floor(canvas.height * scale)}px`;
+}
+
+async function enterFullscreen() {
+	if (isFullscreen())
+		return;
+
+	try {
+		await document.documentElement.requestFullscreen();
+	} catch (err) {
+		console.warn("Fullscreen request failed", err);
+		return;
+	}
+
+	// Capture Escape and browser shortcuts (Ctrl+W, Ctrl+T, ...) and send them to
+	// the Host. Chrome still exits if Escape is held for ~2 seconds; the Exit
+	// fullscreen button is always available as well.
+	if (navigator.keyboard?.lock) {
+		try {
+			await navigator.keyboard.lock();
+		} catch (err) {
+			console.warn("Keyboard lock unavailable; Escape and browser shortcuts stay local", err);
+		}
+	}
+}
+
+function exitFullscreen() {
+	if (!isFullscreen())
+		return;
+
+	document.exitFullscreen().catch((err) => console.warn("Exit fullscreen failed", err));
+}
+
+function toggleFullscreen() {
+	if (isFullscreen())
+		exitFullscreen();
+	else
+		enterFullscreen();
+}
+
+fullscreenBtn.addEventListener("click", toggleFullscreen);
+exitFullscreenBtn.addEventListener("click", exitFullscreen);
+
+document.addEventListener("fullscreenchange", () => {
+	const active = isFullscreen();
+	document.body.classList.toggle("is-fullscreen", active);
+
+	if (active) {
+		fitCanvasToStage();
+		keyboardSink.focus({ preventScroll: true });
+		return;
+	}
+
+	navigator.keyboard?.unlock?.();
+	canvas.style.width = "";
+	canvas.style.height = "";
+	releaseAllInputs();
+});
+
+window.addEventListener("resize", fitCanvasToStage);
 
 function updateLocalCursor() {
 	let visible;
@@ -432,7 +517,7 @@ canvas.addEventListener("contextmenu", (event) => {
 	event.preventDefault();
 });
 
-canvas.addEventListener("wheel", (event) => {
+function handleWheel(event) {
 	event.preventDefault();
 
 	if (event.deltaX === 0 && event.deltaY === 0)
@@ -444,7 +529,39 @@ canvas.addEventListener("wheel", (event) => {
 	const scale = event.deltaMode === 1 ? 1 / 3 : event.deltaMode === 2 ? 3 : 1 / 100;
 	accumulateWheel(-event.deltaY * scale, false);
 	accumulateWheel(event.deltaX * scale, true);
+}
+
+canvas.addEventListener("wheel", handleWheel, { passive: false });
+
+// In fullscreen the canvas is letterboxed; clicks, moves and wheel events on the
+// black bars still focus the keyboard sink or reach the Host (clamped to edges).
+stage.addEventListener("pointerdown", (event) => {
+	if (event.target !== stage || !isFullscreen())
+		return;
+
+	event.preventDefault();
+	keyboardSink.focus({ preventScroll: true });
+});
+
+stage.addEventListener("pointermove", (event) => {
+	if (event.target !== stage || !isFullscreen())
+		return;
+
+	markViewerMoving();
+	queueMove(event);
+});
+
+stage.addEventListener("wheel", (event) => {
+	if (event.target !== stage || !isFullscreen())
+		return;
+
+	handleWheel(event);
 }, { passive: false });
+
+document.addEventListener("contextmenu", (event) => {
+	if (isFullscreen())
+		event.preventDefault();
+});
 
 keyboardSink.addEventListener("focus", () => {
 	keyboardSink.value = "";
@@ -631,6 +748,7 @@ function connect() {
 			if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
 				canvas.width = img.naturalWidth;
 				canvas.height = img.naturalHeight;
+				fitCanvasToStage();
 			}
 
 			ctx.drawImage(img, 0, 0);

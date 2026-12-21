@@ -22,14 +22,21 @@
 					<option value="host">Host only</option>
 				</select>
 			</label>
+			<button id="fullscreen-btn" class="btn" type="button" title="Fullscreen: Esc is sent to the Host; click Exit or hold Esc to leave">Fullscreen</button>
 			<span id="status" class="status">Connecting...</span>
 			<span id="stats" class="stats"></span>
 		</header>
 		
-		<main class="stage">
+		<main id="stage" class="stage">
 			<canvas id="screen" width="1" height="1" tabindex="0"></canvas>
 			<p id="placeholder" class="placeholder">Waiting for the host's screen...</p>
 		</main>
+
+		<div id="fs-ui" class="fs-ui">
+			<span id="fs-status" class="status">Connecting...</span>
+			<button id="exit-fullscreen-btn" class="btn" type="button" title="Exit fullscreen (or hold Esc ~2s)">Exit fullscreen</button>
+		</div>
+		
 		<textarea
 			id="keyboard-sink"
 			aria-hidden="true"

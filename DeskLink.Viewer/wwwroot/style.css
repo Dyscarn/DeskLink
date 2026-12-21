@@ -63,6 +63,21 @@ body {
 	opacity: 0.5;
 }
 
+.btn {
+	background: var(--panel);
+	color: var(--text);
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	padding: 0.25rem 0.6rem;
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.btn:hover {
+	border-color: var(--muted);
+}
+
 .status {
 	font-size: 0.85rem;
 	padding: 0.2rem 0.6rem;
@@ -74,6 +89,11 @@ body {
 .status.ok {
 	color: var(--ok);
 	border-color: var(--ok);
+}
+
+.status.warn {
+	color: #fbbf24;
+	border-color: #fbbf24;
 }
 
 .status.err {
@@ -145,4 +165,39 @@ body {
 
 .placeholder.hidden {
 	display: none;
+}
+
+body.is-fullscreen .topbar {
+	display: none;
+}
+
+body.is-fullscreen .stage {
+	position: fixed;
+	inset: 0;
+	cursor: none;
+}
+
+.fs-ui {
+	display: none;
+	position: fixed;
+	inset: 0 0 auto 0;
+	z-index: 10;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 0.5rem;
+	padding: 0.6rem;
+	pointer-events: none;
+}
+
+body.is-fullscreen .fs-ui {
+	display: flex;
+}
+
+.fs-ui .status,
+.fs-ui .btn {
+	background: rgba(24, 28, 35, 0.85);
+}
+
+.fs-ui .btn {
+	pointer-events: auto;
 }
