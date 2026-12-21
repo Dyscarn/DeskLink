@@ -34,7 +34,7 @@ Console.WriteLine("=============");
 Console.WriteLine();
 
 // the pin is what proves the viewer is really talking to you and not some middleman
-string pin = PinGenerator.Generate();
+string pin = HostOptions.Pin ?? PinGenerator.Generate();
 Console.WriteLine($"PIN: {pin}");
 Console.WriteLine();
 

@@ -9,6 +9,7 @@ using System.Text;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
 using DeskLink.Core.Input;
+using DeskLink.Core.Net;
 using DeskLink.Host.Capture;
 using DeskLink.Host.Input;
 using SkiaSharp;
@@ -26,6 +27,7 @@ internal static class ViewerSession
 	{
 		using TcpClient client = await listener.AcceptTcpClientAsync(ct);
 		client.NoDelay = true;
+		SocketTuning.EnableTcpKeepAlive(client);
 		status.ViewerConnected(client.Client.RemoteEndPoint?.ToString() ?? "unknown");
 		Console.WriteLine("Viewer conectado!");
 		await using NetworkStream networkStream = client.GetStream();

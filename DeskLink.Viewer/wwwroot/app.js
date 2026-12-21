@@ -83,6 +83,7 @@ for (let i = 1; i <= 12; i++)
 let ws;
 let reconnectTimer = 0;
 let sessionEnded = false;
+let lastSessionState = "";
 let monitors = [];
 let selectedMonitor = 0;
 let received = 0;
@@ -206,16 +207,36 @@ function handleControlMessage(text) {
 	}
 	
 	if (msg.type === "session" && msg.state === "ended") {
-		sessionEnded = true;
+		lastSessionState = msg.state;
 		
-		if (reconnectTimer) {
-			clearTimeout(reconnectTimer);
-			reconnectTimer = 0;
+		if (msg.state === "ended") {
+			sessionEnded = true;
+			
+			if (reconnectTimer) {
+				clearTimeout(reconnectTimer);
+				reconnectTimer = 0;
+			}
+			
+			monitorEl.disabled = true;
+			releaseAllInputs();
+			setStatus(msg.reason ? `Session ended - ${msg.reason}` : "Session ended", "err");
+			return;
 		}
 		
-		monitorEl.disabled = true;
-		releaseAllInputs();
-		setStatus(msg.reason ? `Session ended - ${msg.reason}` : "Session ended", "err");
+		sessionEnded = false;
+		
+		if (msg.state === "streaming") {
+			setStatus("Connected", "ok");
+			sendCursorMode();
+		} else if (msg.state === "reconnecting") {
+			monitorEl.disabled = true;
+			const attempt = msg.attempt ? ` (attempt ${msg.attempt})` : "";
+			setStatus(msg.reason ? `Reconnecting - ${msg.reason}${attempt}` : `Reconnecting...${attempt}`, "warn");
+		} else {
+			monitorEl.disabled = true;
+			setStatus("Connecting...", "warn");
+		}
+		
 		return;
 	}
 
@@ -564,16 +585,11 @@ function connect() {
 	if(sessionEnded)
 		return;
 	
-	setStatus("Connecting...");
+	setStatus("Connecting...", "warn");
 	monitorEl.disabled = true;
 
 	ws = new WebSocket(`ws://${location.host}/ws`);
 	ws.binaryType = "arraybuffer";
-
-	ws.onopen = () => {
-		setStatus("Connected", "ok");
-		sendCursorMode();
-	}
 
 	ws.onclose = () => {
 		monitorEl.disabled = true;
@@ -582,7 +598,9 @@ function connect() {
 		if (sessionEnded)
 			return;
 		
-		setStatus("Disconnected — retrying...", "err");
+		if(lastSessionState !== "reconnecting" && lastSessionState !== "connecting")
+			setStatus("Disconnected — retrying...", "err");
+		
 		if(reconnectTimer)
 			clearTimeout(reconnectTimer);
 		reconnectTimer = setTimeout(connect, 1500);

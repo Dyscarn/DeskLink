@@ -33,7 +33,7 @@
 - [ ] Phase 3 - Polish
 	- [x] Cursor visibility modes
 	- [ ] Elaborate UI
-	- [ ] Reconnection handling
+	- [x] Reconnection handling
 	- [x] Session start/end lifecycle
 	- [ ] Frame pacing & bandwidth adaptation
 	- [ ] Logging / diagnostics
