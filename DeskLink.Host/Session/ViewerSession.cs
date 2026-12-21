@@ -451,7 +451,6 @@ internal static class ViewerSession
 				
 				tuner.Update(new StreamSample(
 					avgWorkMs,
-					1000.0 / targetFps,
 					sentBytes / elapsedSec,
 					10,
 					(int)maxFps,

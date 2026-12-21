@@ -89,6 +89,7 @@ let ws;
 let reconnectTimer = 0;
 let sessionEnded = false;
 let lastSessionState = "";
+let streaming = false;
 let monitors = [];
 let selectedMonitor = 0;
 let received = 0;
@@ -355,10 +356,16 @@ window.addEventListener("resize", () => {
 	clampExitButton();
 });
 
+function hasActiveSession() {
+	return streaming && !sessionEnded && ws?.readyState === WebSocket.OPEN;
+}
+
 function updateLocalCursor() {
 	let visible;
 
-	if (cursorMode === "both")
+	if (!hasActiveSession())
+		visible = true; // disconnected/connecting/reconnecting/ended: never hide the local cursor
+	else if (cursorMode === "both")
 		visible = true;
 	else if (cursorMode === "host")
 		visible = false;
@@ -366,6 +373,7 @@ function updateLocalCursor() {
 		visible = viewerMoving || !hostCursorVisible;
 
 	canvas.classList.toggle("show-local-cursor", visible);
+	document.body.classList.toggle("local-cursor", visible);
 }
 
 function markViewerMoving() {
@@ -432,6 +440,8 @@ function handleControlMessage(text) {
 	
 	if (msg.type === "session") {
 		lastSessionState = msg.state;
+		streaming = msg.state === "streaming";
+		updateLocalCursor();
 		
 		if (msg.state === "ended") {
 			sessionEnded = true;
@@ -841,6 +851,8 @@ function connect() {
 	if(sessionEnded)
 		return;
 	
+	streaming = false;
+	updateLocalCursor();
 	setStatus("Connecting...", "warn");
 	monitorEl.disabled = true;
 
@@ -848,8 +860,10 @@ function connect() {
 	ws.binaryType = "arraybuffer";
 
 	ws.onclose = () => {
+		streaming = false;
 		monitorEl.disabled = true;
 		releaseAllInputs();
+		updateLocalCursor();
 		
 		if (sessionEnded)
 			return;

@@ -2,7 +2,6 @@ namespace DeskLink.Host.Session;
 
 internal readonly record struct StreamSample(
 	double AvgWorkMs,
-	double BudgetMs,
 	double BytesPerSecond,
 	int MinFps,
 	int MaxFps,
@@ -12,55 +11,45 @@ internal readonly record struct StreamSample(
 
 internal sealed class StreamTuner
 {
-	private const double OVER_RATIO = 0.9;
-	private const double UNDER_RATIO = 0.5;
+	// Keep encode+write work at most this fraction of the frame interval so pacing has headroom.
+	private const double TARGET_LOAD = 0.85;
 	private const int QUALITY_STEP_DOWN = 5;
-	private const int QUALITY_STEP_UP = 1;
-	private const double FPS_STEP_DOWN = 2;
-	private const double FPS_STEP_UP = 1;
-	private const int HEALTHY_TICKS_TO_RAISE = 2;
-	
-	private int _healthyTicks;
-	
+	private const int QUALITY_STEP_UP = 2;
+	private const double BITRATE_UNDER_RATIO = 0.75;
+
 	public StreamTuner(int quality, double targetFps)
 	{
 		Quality = quality;
 		TargetFps = targetFps;
 	}
-	
+
+	/// <summary>JPEG quality to encode with. Only a bitrate cap lowers this below --quality.</summary>
 	public int Quality { get; private set; }
+
+	/// <summary>FPS ceiling the measured work can sustain, clamped to [MinFps, MaxFps].</summary>
 	public double TargetFps { get; private set; }
-	
+
 	public void Update(in StreamSample sample)
 	{
-		bool overBitrate = sample.BitrateKbps > 0 &&
-			sample.BytesPerSecond > sample.BitrateKbps * 125.0; // kbps -> bytes/s
-		
-		if(sample.AvgWorkMs > sample.BudgetMs * OVER_RATIO || overBitrate)
+		// Slow encode/write lowers fps, never quality.
+		double desired = sample.AvgWorkMs > 0
+			? Math.Floor(1000.0 * TARGET_LOAD / sample.AvgWorkMs)
+			: sample.MaxFps;
+
+		int minFps = Math.Min(sample.MinFps, sample.MaxFps);
+		TargetFps = Math.Clamp(desired, minFps, sample.MaxFps);
+
+		// Bitrate is the only thing that trades quality away; recover it when there is headroom.
+		bool hasBitrate = sample.BitrateKbps > 0;
+		double bitrateBytes = sample.BitrateKbps * 125.0; // kbps -> bytes/s
+
+		if (hasBitrate && sample.BytesPerSecond > bitrateBytes)
 		{
-			_healthyTicks = 0;
-			
-			// quality first: keep motion smooth, sacrifice detail
-			if (Quality > sample.MinQuality)
-				Quality = Math.Max(sample.MinQuality, Quality - QUALITY_STEP_DOWN);
-			else if (TargetFps > sample.MinFps)
-				TargetFps = Math.Max(sample.MinFps, TargetFps - FPS_STEP_DOWN);
+			Quality = Math.Max(sample.MinQuality, Quality - QUALITY_STEP_DOWN);
 		}
-		else if (sample.AvgWorkMs < sample.BudgetMs * UNDER_RATIO)
+		else if (hasBitrate && sample.BytesPerSecond < bitrateBytes * BITRATE_UNDER_RATIO)
 		{
-			_healthyTicks++;
-			
-			if (_healthyTicks >= HEALTHY_TICKS_TO_RAISE)
-			{
-				_healthyTicks = 0;
-				
-				// fps first on the way back up
-				if (TargetFps < sample.MaxFps)
-					TargetFps = Math.Min(sample.MaxFps, TargetFps + FPS_STEP_UP);
-				else if (Quality < sample.MaxQuality)
-					Quality = Math.Min(sample.MaxQuality, Quality + QUALITY_STEP_UP);
-			}
+			Quality = Math.Min(sample.MaxQuality, Quality + QUALITY_STEP_UP);
 		}
-		else _healthyTicks = 0;
 	}
 }

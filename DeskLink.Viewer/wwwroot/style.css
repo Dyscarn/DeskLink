@@ -177,6 +177,11 @@ body.is-fullscreen .stage {
 	cursor: none;
 }
 
+body.local-cursor .stage,
+body.local-cursor #screen {
+	cursor: default;
+}
+
 .fs-ui {
 	display: none;
 	position: fixed;
