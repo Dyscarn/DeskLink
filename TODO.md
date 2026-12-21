@@ -35,7 +35,7 @@
 	- [ ] Elaborate UI
 	- [x] Reconnection handling
 	- [x] Session start/end lifecycle
-	- [ ] Frame pacing & bandwidth adaptation
+	- [x] Frame pacing & bandwidth adaptation
 	- [ ] Logging / diagnostics
 - [ ] Phase 4 - Optional / Stretch
 	- [ ] Linux host
