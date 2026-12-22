@@ -19,6 +19,12 @@ class AuthenticationUtil
 		return result;
 	}
 
+	public static string FormatFingerprint(string fingerprint)
+	{
+		string normalized = NormalizeFingerprint(fingerprint);
+		return string.Join(":", normalized.Chunk(2).Select(chars => new string(chars)));
+	}
+
 	public static string GetDisplayableFingerprint(byte[] hash)
 	{
 		return Convert

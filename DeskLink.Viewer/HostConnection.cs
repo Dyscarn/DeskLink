@@ -75,6 +75,7 @@ sealed class HostConnection : IAsyncDisposable
 		string host,
 		string? pin,
 		string? pinnedFingerprint,
+		ViewerPrompter prompter,
 		CancellationToken ct)
 	{
 		TcpClient client = new() { NoDelay = true };
@@ -161,8 +162,20 @@ sealed class HostConnection : IAsyncDisposable
 
 			Log.Verbose("auth", "TLS established.");
 
-			if(firstConnection && !ConfirmFirstConnection(pendingFingerprint))
-				throw new ViewerFatalException("The host's fingerprint was rejected.");
+			if(firstConnection)
+			{
+				if(pendingFingerprint == null)
+					throw new ViewerFatalException("The host did not present a certificate.");
+
+				bool accepted = await prompter.ConfirmFingerprintAsync(
+					host,
+					AuthenticationUtil.FormatFingerprint(pendingFingerprint),
+					ct
+				);
+
+				if(!accepted)
+					throw new ViewerFatalException("The host's fingerprint was rejected.");
+			}
 
 			Message challengeMessage = await ReadHandshakeAsync(stream, ct);
 
@@ -186,7 +199,19 @@ sealed class HostConnection : IAsyncDisposable
 				]);
 			}
 
-			string usedPin = pin ?? PromptPin();
+			string usedPin;
+
+			if (pin != null)
+				usedPin = pin;
+			else
+			{
+				string? enteredPin = await prompter.RequestPinAsync(host, null, ct);
+
+				if(string.IsNullOrWhiteSpace(enteredPin))
+					throw new ViewerFatalException("No PIN was entered.");
+
+				usedPin = enteredPin.Trim();
+			}
 
 			// never send the pin itself, only the proof derived from it
 			byte[] proof = AuthenticationUtil.ComputePinProof(usedPin, challenge, serverCertHash);
@@ -332,50 +357,6 @@ sealed class HostConnection : IAsyncDisposable
 		catch(OperationCanceledException) when (!ct.IsCancellationRequested)
 		{
 			throw new IOException("Timed out waiting for the host.");
-		}
-	}
-
-	private static string PromptPin()
-	{
-		Console.WriteLine("Input the host's PIN: ");
-		string? answer = Console.ReadLine();
-
-		if(string.IsNullOrWhiteSpace(answer))
-			throw new ViewerFatalException("No PIN was entered.");
-
-		return answer.Trim();
-	}
-
-	private static bool ConfirmFirstConnection(string? fingerprint)
-	{
-		Util.WriteLines([
-			"Due to security reasons, as this is the first connection to this host,",
-			"you must confirm that the fingerprint sent to you is the same as displayed",
-			"in the host to check if an attacker is intercepting this signal.",
-			"",
-			"If you don't know what to do here, ask IT or read the usage manual.",
-			"",
-			$"Fingerprint: {fingerprint}"
-		]);
-
-		while(true)
-		{
-			Console.WriteLine("Does this match the fingerprint on the host? (y/n): ");
-			string? confirmation = Console.ReadLine();
-
-			if(confirmation == null)
-				return false;
-
-			switch(confirmation.Trim().ToLowerInvariant())
-			{
-				case "y":
-					return true;
-				case "n":
-					return false;
-				default:
-					Console.WriteLine("Invalid answer.");
-					break;
-			}
 		}
 	}
 }

@@ -8,13 +8,13 @@ internal static class ViewerSessionRunner
 {
 	private const int MAX_BACKOFF_MS = 10_000;
 
-	public static async Task RunAsync(string host, ViewerState state, CancellationToken ct)
+	public static async Task RunAsync(string host, ViewerState state, ViewerPrompter prompter, CancellationToken ct)
 	{
 		string? pin = null;
 		string? pinnedFingerprint = AuthenticationUtil.LoadPinnedFingerprint(host);
 		int attempt = 0;
 
-		state.SetConnecting();
+		state.SetConnecting(host);
 
 		while(!ct.IsCancellationRequested)
 		{
@@ -28,7 +28,7 @@ internal static class ViewerSessionRunner
 
 			try
 			{
-				connection = await HostConnection.ConnectAsync(host, pin, pinnedFingerprint, ct);
+				connection = await HostConnection.ConnectAsync(host, pin, pinnedFingerprint, prompter, ct);
 				pin = connection.Pin;
 				pinnedFingerprint = connection.PinnedFingerprint ?? pinnedFingerprint;
 
@@ -60,7 +60,6 @@ internal static class ViewerSessionRunner
 			}
 			catch(OperationCanceledException) when (ct.IsCancellationRequested)
 			{
-				state.SetEnded("Viewer shut down.");
 				gracefulShutdown = true;
 			}
 			catch(AuthFailedException)
@@ -109,14 +108,26 @@ internal static class ViewerSessionRunner
 
 			if(authFailed)
 			{
-				if(!PromptForNewPin(ref pin))
+				string? newPin;
+
+				try
+				{
+					newPin = await prompter.RequestPinAsync(host, "Authentication failed.", ct);
+				}
+				catch (OperationCanceledException) when (ct.IsCancellationRequested)
+				{
+					break;
+				}
+
+				if(string.IsNullOrWhiteSpace(newPin))
 				{
 					state.SetEnded("Authentication failed.");
 					break;
 				}
 
 				// retry immediately with the new pin
-				state.SetConnecting();
+				pin = newPin.Trim();
+				state.SetConnecting(host);
 				continue;
 			}
 
@@ -129,25 +140,9 @@ internal static class ViewerSessionRunner
 			}
 			catch(OperationCanceledException)
 			{
-				state.SetEnded("Viewer shut down.");
 				break;
 			}
 		}
-	}
-
-	private static bool PromptForNewPin(ref string? pin)
-	{
-		Console.WriteLine();
-		Console.WriteLine("Authentication failed. The Host may have restarted with a new PIN.");
-		Console.WriteLine("Enter the new PIN (empty to stop): ");
-
-		string? answer = Console.ReadLine();
-
-		if(string.IsNullOrWhiteSpace(answer))
-			return false;
-
-		pin = answer.Trim();
-		return true;
 	}
 
 	private static bool IsRetryable(Exception ex)

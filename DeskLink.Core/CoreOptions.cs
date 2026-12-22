@@ -7,7 +7,7 @@ public sealed record CoreOptions
 	public static LogLevel MinimumLogLevel { get; private set; } = LogLevel.Info;
 	public static string? LogFile { get; private set; }
 
-	public static void init(string[] args)
+	public static void Init(string[] args)
 	{
 		bool verbose = Environment.GetEnvironmentVariable("DESKLINK_VERBOSE") is "1" or "true";
 		verbose |= args.Contains("--verbose");

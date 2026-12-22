@@ -11,6 +11,19 @@ const cursorModeEl = document.getElementById("cursor-mode");
 const fullscreenBtn = document.getElementById("fullscreen-btn");
 const exitFullscreenBtn = document.getElementById("exit-fullscreen-btn");
 const exitFullscreenResizeEl = document.getElementById("exit-fullscreen-resize");
+const changeHostBtn = document.getElementById("change-host-btn");
+const hostsEl = document.getElementById("discovered-hosts");
+const manualConnectForm = document.getElementById("manual-connect");
+const manualHostInput = document.getElementById("manual-host");
+const pickerMessage = document.getElementById("picker-message");
+const promptPanel = document.getElementById("prompt-panel");
+const promptText = document.getElementById("prompt-text");
+const fingerprintPrompt = document.getElementById("fingerprint-prompt");
+const fingerprintValue = document.getElementById("fingerprint-value");
+const fingerprintAcceptBtn = document.getElementById("fingerprint-accept");
+const fingerprintRejectBtn = document.getElementById("fingerprint-reject");
+const pinPromptForm = document.getElementById("pin-prompt");
+const pinInput = document.getElementById("pin-input");
 
 const WHEEL_DELTA = 120;
 const CURSOR_MOVE_MS = 500;
@@ -88,8 +101,14 @@ for (let i = 1; i <= 12; i++)
 let ws;
 let reconnectTimer = 0;
 let sessionEnded = false;
-let lastSessionState = "";
 let streaming = false;
+let currentState = "idle";
+let currentHost = "";
+let wsConnecting = false;
+let promptKey = "";
+let hostsSignature = "";
+let pollTimer = 0;
+let polling = false;
 let monitors = [];
 let selectedMonitor = 0;
 let received = 0;
@@ -439,7 +458,6 @@ function handleControlMessage(text) {
 	}
 	
 	if (msg.type === "session") {
-		lastSessionState = msg.state;
 		streaming = msg.state === "streaming";
 		updateLocalCursor();
 		
@@ -847,10 +865,35 @@ function vkFromKey(key) {
 	return CHAR_VK[key] ?? 0;
 }
 
+function closeStreamSocket() {
+	if (reconnectTimer) {
+		clearTimeout(reconnectTimer);
+		reconnectTimer = 0;
+	}
+
+	if (ws) {
+		ws.onclose = null;
+		try {
+			ws.close();
+		} catch {
+			// already closed
+		}
+		ws = undefined;
+	}
+
+	wsConnecting = false;
+	streaming = false;
+	updateLocalCursor();
+}
+
 function connect() {
-	if(sessionEnded)
+	if (ws || wsConnecting || sessionEnded)
 		return;
-	
+
+	if (currentState !== "streaming" && currentState !== "reconnecting")
+		return;
+
+	wsConnecting = true;
 	streaming = false;
 	updateLocalCursor();
 	setStatus("Connecting...", "warn");
@@ -859,21 +902,26 @@ function connect() {
 	ws = new WebSocket(`ws://${location.host}/ws`);
 	ws.binaryType = "arraybuffer";
 
+	ws.onopen = () => {
+		wsConnecting = false;
+	};
+
 	ws.onclose = () => {
+		ws = undefined;
+		wsConnecting = false;
 		streaming = false;
 		monitorEl.disabled = true;
 		releaseAllInputs();
 		updateLocalCursor();
-		
+
 		if (sessionEnded)
 			return;
-		
-		if(lastSessionState !== "reconnecting" && lastSessionState !== "connecting")
-			setStatus("Disconnected — retrying...", "err");
-		
-		if(reconnectTimer)
-			clearTimeout(reconnectTimer);
-		reconnectTimer = setTimeout(connect, 1500);
+
+		if (currentState === "streaming" || currentState === "reconnecting" || currentState === "connecting") {
+			if (reconnectTimer)
+				clearTimeout(reconnectTimer);
+			reconnectTimer = setTimeout(connect, 1500);
+		}
 	};
 
 	ws.onmessage = async (event) => {
@@ -906,7 +954,7 @@ function connect() {
 
 			ctx.drawImage(img, 0, 0);
 			
-			hostCursorVisible= packet[0] & 1 !== 0;
+			hostCursorVisible = packet[0] & 1 !== 0;
 			updateLocalCursor();
 
 			rendered++;
@@ -939,4 +987,313 @@ cursorModeEl.addEventListener("change", () => {
 	setCursorMode(cursorModeEl.value);
 });
 
-connect();
+function showPrompt(session) {
+	if (session.state !== "awaiting-pin" && session.state !== "awaiting-fingerprint") {
+		promptPanel.classList.add("hidden");
+		promptKey = "";
+		return;
+	}
+
+	const host = session.host || "";
+	const reason = session.reason || "";
+	const fingerprint = session.fingerprint || "";
+	const key = `${session.state}|${host}|${reason}|${fingerprint}`;
+	const changed = key !== promptKey;
+	promptKey = key;
+
+	promptPanel.classList.remove("hidden");
+
+	if (session.state === "awaiting-fingerprint") {
+		promptText.textContent = `Confirm the fingerprint shown on ${host}:`;
+		fingerprintPrompt.classList.remove("hidden");
+		pinPromptForm.classList.add("hidden");
+		fingerprintValue.textContent = fingerprint;
+		return;
+	}
+
+	fingerprintPrompt.classList.add("hidden");
+	pinPromptForm.classList.remove("hidden");
+	promptText.textContent = reason
+		? `Enter the PIN for ${host} (${reason})`
+		: "Enter the PIN shown on host";
+
+	if (changed) {
+		pinInput.value = "";
+		pinInput.focus();
+	}
+}
+
+function setPickerMessage(text, isError) {
+	pickerMessage.textContent = text || "";
+	pickerMessage.classList.toggle("err", Boolean(isError));
+}
+
+function applySession(session) {
+	if (!session || typeof session !== "object")
+		return;
+
+	currentState = session.state || "idle";
+	currentHost = session.host || "";
+
+	if (currentHost) {
+		try {
+			localStorage.setItem("deskLink.lastHost", currentHost);
+		} catch {
+			// storage can be unavailable
+		}
+	}
+
+	const streamView = currentState === "streaming" || currentState === "reconnecting";
+	document.body.classList.toggle("mode-stream", streamView);
+	document.body.classList.toggle("mode-picker", !streamView);
+
+	if (streamView) {
+		sessionEnded = false;
+		promptPanel.classList.add("hidden");
+		promptKey = "";
+
+		if (currentState === "streaming") {
+			setStatus("Connected", "ok");
+		} else {
+			const attempt = session.attempt ? ` (attempt ${session.attempt})` : "";
+			setStatus(
+				session.reason
+					? `Reconnecting - ${session.reason}${attempt}`
+					: `Reconnecting...${attempt}`,
+				"warn"
+			);
+		}
+
+		connect();
+		return;
+	}
+
+	closeStreamSocket();
+
+	if (isFullscreen())
+		exitFullscreen();
+
+	canvas.classList.remove("visible");
+	placeholder.classList.remove("hidden");
+
+	if (currentState === "ended") {
+		sessionEnded = true;
+		setPickerMessage(session.reason || "Session ended.", true);
+		showPrompt(session);
+		return;
+	}
+
+	if (currentState === "idle") {
+		setPickerMessage("", false);
+		showPrompt(session);
+		return;
+	}
+
+	if (currentState === "connecting") {
+		setPickerMessage("Connecting to host...", false);
+		showPrompt(session);
+		return;
+	}
+
+	showPrompt(session);
+}
+
+function renderHosts(hosts) {
+	const list = Array.isArray(hosts) ? hosts : [];
+	const signature = JSON.stringify(
+		list.map((host) => [host.address, host.hostName, Boolean(host.pinned)])
+	);
+
+	if (signature === hostsSignature)
+		return;
+
+	hostsSignature = signature;
+	hostsEl.innerHTML = "";
+
+	if (list.length === 0) {
+		const empty = document.createElement("p");
+		empty.className = "host-empty";
+		empty.textContent = "Looking for Hosts... Make sure the Host is running on this network.";
+		hostsEl.appendChild(empty);
+		return;
+	}
+
+	for (const host of list) {
+		const row = document.createElement("button");
+		row.type = "button";
+		row.className = "host-row";
+
+		const name = document.createElement("span");
+		name.className = "host-name";
+		name.textContent = host.hostName || host.address;
+		row.appendChild(name);
+
+		const address = document.createElement("span");
+		address.className = "host-address";
+		address.textContent = `${host.address}:${host.port}`;
+		row.appendChild(address);
+
+		if (host.pinned) {
+			const badge = document.createElement("span");
+			badge.className = "badge";
+			badge.textContent = "trusted";
+			row.appendChild(badge);
+		}
+
+		row.addEventListener("click", () => startConnect(host.address));
+		hostsEl.appendChild(row);
+	}
+}
+
+async function startConnect(host) {
+	const target = (host || "").trim();
+
+	if (!target) {
+		setPickerMessage("Enter a Host address.", true);
+		return;
+	}
+
+	try {
+		localStorage.setItem("deskLink.lastHost", target);
+	} catch {
+		// storage can be unavailable
+	}
+
+	setPickerMessage(`Connecting to ${target}...`, false);
+
+	try {
+		const response = await fetch("/api/session/connect", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ host: target }),
+		});
+
+		if (!response.ok) {
+			let message = "Could not connect.";
+
+			try {
+				const body = await response.json();
+				if (body?.error)
+					message = body.error;
+			} catch {
+				// response was not JSON
+			}
+
+			setPickerMessage(message, true);
+			return;
+		}
+
+		pollSoon();
+	} catch {
+		setPickerMessage("Could not reach the Viewer backend.", true);
+	}
+}
+
+async function poll() {
+	if (polling)
+		return;
+
+	polling = true;
+
+	try {
+		const response = await fetch("/api/session", { cache: "no-store" });
+
+		if (response.ok) {
+			const session = await response.json();
+			applySession(session);
+		}
+
+		if (document.body.classList.contains("mode-picker")) {
+			const discoveryResponse = await fetch("/api/discovery", { cache: "no-store" });
+
+			if (discoveryResponse.ok) {
+				const body = await discoveryResponse.json();
+				renderHosts(body?.hosts);
+			}
+		}
+	} catch {
+		// transient failures are retried on the next tick
+	} finally {
+		polling = false;
+
+		if (pollTimer)
+			clearTimeout(pollTimer);
+
+		pollTimer = setTimeout(poll, 200);
+	}
+}
+
+function pollSoon() {
+	if (pollTimer) {
+		clearTimeout(pollTimer);
+		pollTimer = 0;
+	}
+
+	poll();
+}
+
+async function submitFingerprint(accept) {
+	try {
+		await fetch("/api/session/fingerprint", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ accept: Boolean(accept) }),
+		});
+	} catch {
+		// poll below reflects the outcome
+	}
+
+	pollSoon();
+}
+
+manualConnectForm.addEventListener("submit", (event) => {
+	event.preventDefault();
+	startConnect(manualHostInput.value);
+});
+
+fingerprintAcceptBtn.addEventListener("click", () => submitFingerprint(true));
+fingerprintRejectBtn.addEventListener("click", () => submitFingerprint(false));
+
+pinPromptForm.addEventListener("submit", async (event) => {
+	event.preventDefault();
+
+	const pin = pinInput.value.trim();
+	if (!pin)
+		return;
+
+	try {
+		await fetch("/api/session/pin", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ pin }),
+		});
+	} catch {
+		// poll below reflects the outcome
+	}
+
+	pinInput.value = "";
+	pollSoon();
+});
+
+changeHostBtn.addEventListener("click", async () => {
+	closeStreamSocket();
+	sessionEnded = false;
+
+	try {
+		await fetch("/api/session/disconnect", { method: "POST" });
+	} catch {
+		// poll below reflects the outcome
+	}
+
+	pollSoon();
+});
+
+try {
+	const lastHost = localStorage.getItem("deskLink.lastHost");
+	if (lastHost)
+		manualHostInput.value = lastHost;
+} catch {
+	// storage can be unavailable
+}
+
+poll();

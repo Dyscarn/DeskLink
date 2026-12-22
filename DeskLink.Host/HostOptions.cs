@@ -12,7 +12,7 @@ public sealed record HostOptions
 	public static int Quality { get; private set; } = 85;
 	public static int BitrateKbps { get; private set; }
 
-	public static void init(string[] args)
+	public static void Init(string[] args)
 	{
 		CaptureTest = args.Contains("--capture-test");
 		EncodeTest = args.Contains("--encode-test");

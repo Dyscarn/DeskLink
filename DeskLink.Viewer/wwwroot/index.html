@@ -7,7 +7,7 @@
 		<link rel="stylesheet" href="style.css">
 	</head>
 	
-	<body>
+	<body class="mode-picker">
 		<header class="topbar">
 			<span class="brand">DeskLink Viewer</span>
 			<label class="picker">
@@ -22,10 +22,36 @@
 					<option value="host">Host only</option>
 				</select>
 			</label>
+			<button id="change-host-btn" class="btn" type="button" title="Disconnect and choose another Host">Change host</button>
 			<button id="fullscreen-btn" class="btn" type="button" title="Fullscreen: Esc is sent to the Host; click Exit or hold Esc to leave">Fullscreen</button>
 			<span id="status" class="status">Connecting...</span>
 			<span id="stats" class="stats"></span>
 		</header>
+
+		<section id="picker" class="picker-view">
+			<div class="picker-card">
+				<h1>DeskLink Viewer</h1>
+				<p class="picker-hint">Choose a Host on your network, or enter its address.</p>
+				<div id="discovered-hosts" class="host-list"></div>
+				<form id="manual-connect" class="manual-connect">
+					<input id="manual-host" type="text" placeholder="192.168.1.20" autocomplete="off" spellcheck="false">
+					<button class="btn" type="submit">Connect</button>
+				</form>
+				<p id="picker-message" class="picker-message"></p>
+				<div id="prompt-panel" class="prompt-panel hidden">
+					<p id="prompt-text"></p>
+					<div id="fingerprint-prompt" class="prompt-actions hidden">
+						<code id="fingerprint-value"></code>
+						<button id="fingerprint-accept" class="btn" type="button">Matches — trust host</button>
+						<button id="fingerprint-reject" class="btn" type="button">Reject</button>
+					</div>
+					<form id="pin-prompt" class="pin-form hidden">
+						<input id="pin-input" type="password" maxlength="8" inputmode="numeric" autocomplete="off" placeholder="PIN">
+						<button class="btn" type="submit">Submit PIN</button>
+					</form>
+				</div>
+			</div>
+		</section>
 		
 		<main id="stage" class="stage">
 			<canvas id="screen" width="1" height="1" tabindex="0"></canvas>

@@ -8,27 +8,23 @@ using DeskLink.Core.Capture;
 using DeskLink.Core.Input;
 using DeskLink.Viewer;
 
-string? Host = null;
-while (Host == null)
-{
-	Console.WriteLine("Insert the host's IP: ");
-	string? answer = Console.ReadLine();
-	if (answer == null)
-	{
-		Console.WriteLine("Empty answer.");
-		continue;
-	}
-	Host = answer;
-}
+ViewerOptions.Init(args);
 
 Util.WriteLines([
 	"DeskLink Viewer",
 	"===============",
 	"",
-	$"Connecting to {Host}:{ProtocolConstants.NET_PORT}..."
+	"Viewer UI: http://127.0.0.1:5080"
 ]);
 
 ViewerState state = new();
+ViewerPrompter prompter = new(state);
+
+using CancellationTokenSource cts = new();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+ViewerController controller = new(state, prompter, cts.Token);
+HostDiscovery? discovery = HostDiscovery.TryStart(cts.Token);
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Warning);
@@ -39,8 +35,89 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseWebSockets();
 
-using CancellationTokenSource cts = new();
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+JsonSerializerOptions jsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+app.MapGet("/api/session", (HttpContext context) =>
+{
+	context.Response.Headers.CacheControl = "no-store";
+	return Results.Json(state.Snapshot(), jsonOptions);
+});
+
+app.MapGet("/api/discovery", (HttpContext context) =>
+{
+	context.Response.Headers.CacheControl = "no-store";
+
+	return Results.Json(new
+	{
+		hosts = discovery?.Snapshot() ?? Array.Empty<DiscoveredHost>(),
+	}, jsonOptions);
+});
+
+app.MapPost("/api/session/connect", async (HttpContext context) =>
+{
+	JsonElement? body = await ReadJsonBodyAsync(context);
+
+	if(body is not JsonElement root ||
+		root.ValueKind != JsonValueKind.Object ||
+		!root.TryGetProperty("host", out JsonElement hostElement) ||
+		hostElement.ValueKind != JsonValueKind.String)
+		return Results.Json(new { error = "Missing host." }, jsonOptions, statusCode: 400);
+
+	string? host = hostElement.GetString();
+
+	if(string.IsNullOrWhiteSpace(host) || !ViewerController.IsValidHost(host))
+		return Results.Json(new { error = "Invalid host address." }, jsonOptions, statusCode: 400);
+
+	bool started = await controller.ConnectAsync(host);
+
+	if(!started)
+		return Results.Json(new { error = "Could not start the session." }, jsonOptions, statusCode: 400);
+
+	return Results.Json(state.Snapshot(), jsonOptions);
+});
+
+app.MapPost("/api/session/disconnect", async () =>
+{
+	await controller.DisconnectAsync();
+	return Results.Json(state.Snapshot(), jsonOptions);
+});
+
+app.MapPost("/api/session/pin", async (HttpContext context) =>
+{
+	JsonElement? body = await ReadJsonBodyAsync(context);
+
+	if(body is not JsonElement root ||
+		root.ValueKind != JsonValueKind.Object ||
+		!root.TryGetProperty("pin", out JsonElement pinElement) ||
+		pinElement.ValueKind != JsonValueKind.String)
+		return Results.Json(new { error = "Missing PIN." }, jsonOptions, statusCode: 400);
+
+	string? pin = pinElement.GetString();
+
+	if(string.IsNullOrWhiteSpace(pin) || pin.Length > 64)
+		return Results.Json(new { error = "Invalid PIN." }, jsonOptions, statusCode: 400);
+
+	if(!prompter.SubmitPin(pin))
+		return Results.Json(new { error = "No PIN prompt is active." }, jsonOptions, statusCode: 409);
+
+	return Results.Json(state.Snapshot(), jsonOptions);
+});
+
+app.MapPost("/api/session/fingerprint", async (HttpContext context) =>
+{
+	JsonElement? body = await ReadJsonBodyAsync(context);
+
+	if(body is not JsonElement root ||
+		root.ValueKind != JsonValueKind.Object ||
+		!root.TryGetProperty("accept", out JsonElement acceptElement) ||
+		acceptElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+		return Results.Json(new { error = "Missing accept flag." }, jsonOptions, statusCode: 400);
+
+	if(!prompter.SubmitFingerprint(acceptElement.GetBoolean()))
+		return Results.Json(new { error = "No fingerprint prompt is active." }, jsonOptions, statusCode: 409);
+
+	return Results.Json(state.Snapshot(), jsonOptions);
+});
 
 app.Map("/ws", async context =>
 {
@@ -62,7 +139,7 @@ app.Map("/ws", async context =>
 		{
 			snapshot = streaming;
 
-			await SendSessionStateAsync(ws, "streaming", null, 0, wsCts.Token);
+			await SendSessionStateAsync(ws, state, false, wsCts.Token);
 			await SendMonitorsAsync(ws, streaming.Monitors, streaming.SelectedMonitor, wsCts.Token);
 
 			// linked to the host session so a buffered stale frame can't drain after a drop
@@ -103,9 +180,22 @@ app.Map("/ws", async context =>
 try
 {
 	await app.StartAsync();
+
+	if(ViewerOptions.Host is string initialHost)
+	{
+		if(ViewerController.IsValidHost(initialHost))
+			await controller.ConnectAsync(initialHost);
+		else
+			Log.Warn("viewer", $"Ignoring invalid --host value: {initialHost}");
+	}
+
 	Process.Start(new ProcessStartInfo("http://127.0.0.1:5080") { UseShellExecute = true });
 
-	await ViewerSessionRunner.RunAsync(Host, state, cts.Token);
+	await Task.Delay(Timeout.Infinite, cts.Token);
+}
+catch(OperationCanceledException)
+{
+	// Ctrl+C
 }
 catch(Exception ex)
 {
@@ -113,6 +203,9 @@ catch(Exception ex)
 }
 finally
 {
+	await controller.DisposeAsync();
+	discovery?.Dispose();
+
 	using CancellationTokenSource stopCts = new(TimeSpan.FromSeconds(5));
 
 	try
@@ -125,6 +218,23 @@ finally
 	}
 
 	await app.DisposeAsync();
+}
+
+static async Task<JsonElement?> ReadJsonBodyAsync(HttpContext context)
+{
+	try
+	{
+		JsonElement element = await JsonSerializer.DeserializeAsync<JsonElement>(
+			context.Request.Body,
+			cancellationToken: context.RequestAborted
+		);
+
+		return element.ValueKind == JsonValueKind.Undefined ? null : element;
+	}
+	catch(JsonException)
+	{
+		return null;
+	}
 }
 
 static async Task SendFramesAsync(WebSocket ws, FrameHub hub, CancellationToken ct)
@@ -368,20 +478,27 @@ static bool TryReadBool(JsonElement root, string property, out bool value)
 
 static async Task SendSessionStateAsync(
 	WebSocket ws,
-	string sessionState,
-	string? reason,
-	int attempt,
+	ViewerState state,
+	bool viewerStopping,
 	CancellationToken ct)
 {
 	if(ws.State != WebSocketState.Open)
 		return;
 
+	ViewerStateSnapshot current = state.Snapshot();
+
+	ViewerStateSnapshot snapshot = viewerStopping
+		? new ViewerStateSnapshot("ended", current.Host, "Viewer shut down.", 0, null)
+		: current;
+
 	byte[] message = JsonSerializer.SerializeToUtf8Bytes(new
 	{
 		type = "session",
-		state = sessionState,
-		reason,
-		attempt,
+		state = snapshot.State,
+		host = snapshot.Host,
+		reason = snapshot.Reason,
+		attempt = snapshot.Attempt,
+		fingerprint = snapshot.Fingerprint,
 	});
 
 	await ws.SendAsync(message, WebSocketMessageType.Text, true, ct);
@@ -414,25 +531,14 @@ static async Task SendCurrentSessionStateAsync(WebSocket ws, ViewerState state, 
 
 	if(viewerStopping)
 	{
-		await SendSessionStateAsync(ws, "ended", "Viewer shut down.", 0, timeoutCts.Token);
+		await SendSessionStateAsync(ws, state, true, timeoutCts.Token);
 		return;
 	}
 
-	switch(state.State)
-	{
-		case ViewerSessionState.Ended:
-			await SendSessionStateAsync(ws, "ended", state.Reason ?? "Session ended.", 0, timeoutCts.Token);
-			break;
-		case ViewerSessionState.Connecting:
-			await SendSessionStateAsync(ws, "connecting", state.Reason, 0, timeoutCts.Token);
-			break;
-		case ViewerSessionState.Streaming:
-			// a new host session is already up; let the browser attach again
-			break;
-		default:
-			await SendSessionStateAsync(ws, "reconnecting", state.Reason, state.Attempt, timeoutCts.Token);
-			break;
-	}
+	if(state.State == ViewerSessionState.Streaming)
+		return;
+
+	await SendSessionStateAsync(ws, state, false, timeoutCts.Token);
 }
 
 static async Task TryCloseWebSocketAsync(WebSocket ws)

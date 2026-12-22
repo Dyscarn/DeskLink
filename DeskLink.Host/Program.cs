@@ -13,8 +13,8 @@ using HostOptions = DeskLink.Host.HostOptions;
 
 NativeMethods.EnablePerMonitorDpiAwareness();
 
-CoreOptions.init(args);
-HostOptions.init(args);
+CoreOptions.Init(args);
+HostOptions.Init(args);
 
 // little side modes for testing capture and encoding without the whole network dance
 if (HostOptions.CaptureTest)
@@ -123,6 +123,7 @@ catch (Exception ex)
 }
 
 using CancellationTokenSource cts = new();
+DiscoveryResponder? discovery = DiscoveryResponder.TryStart(lanAddress, cts.Token);
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 NativeMethods.BeginHighResolutionTimers();
@@ -150,6 +151,7 @@ try
 }
 finally
 {
+	discovery?.Dispose();
 	NativeMethods.EndHighResolutionTimers();
 	status.SetStopped();
 

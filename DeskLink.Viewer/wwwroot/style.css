@@ -256,3 +256,161 @@ body.is-fullscreen #screen,
 body.is-fullscreen #screen.focused {
 	outline: none;
 }
+
+body.mode-picker .topbar,
+body.mode-picker .stage,
+body.mode-picker .fs-ui,
+body.mode-picker .fs-exit {
+	display: none;
+}
+
+body.mode-stream .picker-view {
+	display: none;
+}
+
+.picker-view {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	padding: 2rem 1rem;
+	overflow: auto;
+}
+
+.picker-card {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	width: min(600px, 100%);
+	padding: 1.5rem;
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+}
+
+.picker-card h1 {
+	margin: 0;
+	font-size: 1.4rem;
+}
+
+.picker-hint {
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
+.host-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	max-height: 40vh;
+	overflow: auto;
+}
+
+.host-row {
+	display: flex;
+	align-items: baseline;
+	gap: 0.6rem;
+	width: 100%;
+	padding: 0.6rem 0.75rem;
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.host-row:hover {
+	border-color: var(--muted);
+}
+
+.host-name {
+	font-weight: 600;
+}
+
+.host-address {
+	color: var(--muted);
+	font-size: 0.85rem;
+}
+
+.host-row .badge {
+	margin-left: auto;
+	padding: 0.1rem 0.5rem;
+	border: 1px solid var(--ok);
+	border-radius: 999px;
+	color: var(--ok);
+	font-size: 0.75rem;
+}
+
+.host-empty {
+	margin: 0;
+	padding: 0.5rem 0;
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
+.manual-connect,
+.pin-form {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.manual-connect input,
+.pin-form input {
+	flex: 1;
+	min-width: 0;
+	padding: 0.35rem 0.6rem;
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	font: inherit;
+}
+
+.picker-message {
+	min-height: 1.2em;
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
+.picker-message.err {
+	color: var(--err);
+}
+
+.prompt-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--border);
+}
+
+.prompt-panel.hidden,
+.prompt-actions.hidden,
+.pin-form.hidden {
+	display: none;
+}
+
+.prompt-panel p {
+	margin: 0;
+}
+
+.prompt-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+#fingerprint-value {
+	width: 100%;
+	padding: 0.5rem;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	word-break: break-all;
+}

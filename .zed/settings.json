@@ -1,0 +1,18 @@
+{
+	"remove_trailing_whitespace_on_save": false,
+	"hard_tabs": true,
+	"auto_indent": "syntax_aware",
+	"format_on_save": "on",
+	"use_autoclose": true,
+	"use_on_type_format": true,
+	"languages": {
+		"Markdown": {
+			"hard_tabs": false,
+			"remove_trailing_whitespace_on_save": false,
+		},
+		"Plain Text": {
+			"hard_tabs": false,
+			"remove_trailing_whitespace_on_save": false,
+		},
+	},
+}
