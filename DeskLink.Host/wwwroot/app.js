@@ -108,7 +108,7 @@ function render(data) {
 
 	monitorsEl.textContent = data.monitorCount > 0 ? String(data.monitorCount) : "-";
 	selectedMonitorEl.textContent =
-		data.monitorCount > 0 && data.selectedMonitor >= 0 ? String(data.selectedMonitor) : "-";
+		data.monitorCount > 0 && data.selectedMonitor >= 0 ? String(data.selectedMonitor + 1) : "-";
 	fpsEl.textContent = stream ? `${Math.round(stream.fps)} fps` : "-";
 	targetFpsEl.textContent = `${data.targetFps ?? "-"} fps`;
 	qualityEl.textContent = stream ? String(stream.quality) : "-";
