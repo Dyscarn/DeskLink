@@ -16,7 +16,7 @@ internal static class ViewerSessionRunner
 
 		state.SetConnecting(host);
 
-		while(!ct.IsCancellationRequested)
+		while (!ct.IsCancellationRequested)
 		{
 			HostConnection? connection = null;
 			FrameHub? hub = null;
@@ -34,13 +34,13 @@ internal static class ViewerSessionRunner
 
 				int selected = state.ChooseMonitor(connection.Monitors, connection.HostSelectedMonitor);
 
-				if(selected != connection.HostSelectedMonitor)
+				if (selected != connection.HostSelectedMonitor)
 				{
 					byte[] payload = new byte[2];
 					BinaryPrimitives.WriteUInt16BigEndian(payload, (ushort)selected);
 
 					bool sent = await connection.TrySendAsync(MessageType.SelectMonitor, payload, ct);
-					if(!sent)
+					if (!sent)
 						selected = connection.HostSelectedMonitor;
 				}
 
@@ -58,21 +58,21 @@ internal static class ViewerSessionRunner
 
 				throw new IOException(endReason ?? "Session ended.");
 			}
-			catch(OperationCanceledException) when (ct.IsCancellationRequested)
+			catch (OperationCanceledException) when (ct.IsCancellationRequested)
 			{
 				gracefulShutdown = true;
 			}
-			catch(AuthFailedException)
+			catch (AuthFailedException)
 			{
 				state.SetReconnecting("Authentication failed.", attempt + 1);
 				authFailed = true;
 			}
-			catch(ViewerFatalException ex)
+			catch (ViewerFatalException ex)
 			{
 				state.SetEnded(ex.Message);
 				terminal = true;
 			}
-			catch(Exception ex) when (IsRetryable(ex))
+			catch (Exception ex) when (IsRetryable(ex))
 			{
 				attempt++;
 				string reason = Describe(ex);
@@ -82,7 +82,7 @@ internal static class ViewerSessionRunner
 
 				Log.Warn("viewer", $"[reconnect] {reason} Retrying in {retryDelayMs / 1000.0:0.#}s (attempt {attempt})...");
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				Console.WriteLine($"[error] Unexpected failure: {ex}");
 				state.SetEnded($"Unexpected failure: {ex.Message}");
@@ -90,9 +90,9 @@ internal static class ViewerSessionRunner
 			}
 			finally
 			{
-				if(connection != null)
+				if (connection != null)
 				{
-					if(gracefulShutdown)
+					if (gracefulShutdown)
 						await connection.TrySendDisconnectAsync();
 					else
 						await connection.TrySendReleaseInputsAsync();
@@ -103,10 +103,10 @@ internal static class ViewerSessionRunner
 				hub?.Writer.TryComplete();
 			}
 
-			if(gracefulShutdown || terminal)
+			if (gracefulShutdown || terminal)
 				break;
 
-			if(authFailed)
+			if (authFailed)
 			{
 				string? newPin;
 
@@ -119,7 +119,7 @@ internal static class ViewerSessionRunner
 					break;
 				}
 
-				if(string.IsNullOrWhiteSpace(newPin))
+				if (string.IsNullOrWhiteSpace(newPin))
 				{
 					state.SetEnded("Authentication failed.");
 					break;
@@ -131,14 +131,14 @@ internal static class ViewerSessionRunner
 				continue;
 			}
 
-			if(retryDelayMs < 0)
+			if (retryDelayMs < 0)
 				break;
 
 			try
 			{
 				await Task.Delay(retryDelayMs, ct);
 			}
-			catch(OperationCanceledException)
+			catch (OperationCanceledException)
 			{
 				break;
 			}
@@ -150,10 +150,10 @@ internal static class ViewerSessionRunner
 
 	private static string Describe(Exception ex)
 	{
-		if(ex is EndOfStreamException)
+		if (ex is EndOfStreamException)
 			return "Host closed the connection.";
 
-		if(ex is IOException)
+		if (ex is IOException)
 			return $"Connection lost: {ex.Message}";
 
 		return ex.Message;

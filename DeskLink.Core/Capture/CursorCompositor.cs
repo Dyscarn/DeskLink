@@ -14,31 +14,31 @@ internal static class CursorCompositor
 		int rowStride,
 		CursorOverlay cursor)
 	{
-		if(!cursor.Visible || cursor.Width <= 0 || cursor.Height <= 0 || cursor.Pitch <= 0)
+		if (!cursor.Visible || cursor.Width <= 0 || cursor.Height <= 0 || cursor.Pitch <= 0)
 			return;
-		
+
 		// monochrome pointers store an AND mask followed by an XOR mask, so Height is doubled
 		int cursorHeight = cursor.ShapeType == CursorShapeType.Monochrome ? cursor.Height / 2 : cursor.Height;
-		
-		if(cursorHeight <= 0)
+
+		if (cursorHeight <= 0)
 			return;
-		
+
 		int left = Math.Max(0, cursor.X);
 		int top = Math.Max(0, cursor.Y);
 		int right = Math.Min(frameWidth, cursor.X + cursor.Width);
 		int bottom = Math.Min(frameHeight, cursor.Y + cursorHeight);
-		
-		if(left >= right || top >= bottom)
+
+		if (left >= right || top >= bottom)
 			return;
-		
-		if(rowStride < frameWidth * 4 || destination.Length < rowStride * frameHeight)
+
+		if (rowStride < frameWidth * 4 || destination.Length < rowStride * frameHeight)
 			throw new ArgumentException("Destination buffer is too small.", nameof(destination));
-		
+
 		long sourceBytes = (long)cursor.Pitch * cursor.Height;
-		if(cursor.Pixels.Length < sourceBytes)
+		if (cursor.Pixels.Length < sourceBytes)
 			return;
-		
-		switch(cursor.ShapeType)
+
+		switch (cursor.ShapeType)
 		{
 			case CursorShapeType.Color:
 				DrawColor(destination, cursor, left, top, right, bottom, rowStride);
@@ -51,7 +51,7 @@ internal static class CursorCompositor
 				break;
 		}
 	}
-	
+
 	private static void DrawColor(
 		Span<byte> destination,
 		CursorOverlay cursor,
@@ -62,22 +62,22 @@ internal static class CursorCompositor
 		int rowStride)
 	{
 		ReadOnlySpan<byte> source = cursor.Pixels;
-		
-		for(int y = top; y < bottom; y++)
+
+		for (int y = top; y < bottom; y++)
 		{
 			int sourceRow = (y - cursor.Y) * cursor.Pitch;
 			int destinationRow = y * rowStride;
-			
-			for(int x = left; x < right; x++)
+
+			for (int x = left; x < right; x++)
 			{
 				int sx = sourceRow + (x - cursor.X) * 4;
 				int dx = destinationRow + x * 4;
 				byte alpha = source[sx + 3];
-				
-				if(alpha == 0)
+
+				if (alpha == 0)
 					continue;
-				
-				if(alpha == 255)
+
+				if (alpha == 255)
 				{
 					destination[dx] = source[sx];
 					destination[dx + 1] = source[sx + 1];
@@ -86,17 +86,17 @@ internal static class CursorCompositor
 				else
 				{
 					int inverse = 255 - alpha;
-					
+
 					destination[dx] = (byte)((source[sx] * alpha + destination[dx] * inverse + 127) / 255);
 					destination[dx + 1] = (byte)((source[sx + 1] * alpha + destination[dx + 1] * inverse + 127) / 255);
 					destination[dx + 2] = (byte)((source[sx + 2] * alpha + destination[dx + 2] * inverse + 127) / 255);
 				}
-				
+
 				destination[dx + 3] = 255;
 			}
 		}
 	}
-	
+
 	private static void DrawMaskedColor(
 		Span<byte> destination,
 		CursorOverlay cursor,
@@ -137,7 +137,7 @@ internal static class CursorCompositor
 			}
 		}
 	}
-		
+
 	private static void DrawMonochrome(
 		Span<byte> destination,
 		CursorOverlay cursor,

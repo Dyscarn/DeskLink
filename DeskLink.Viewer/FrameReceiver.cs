@@ -17,43 +17,43 @@ internal static class FrameReceiver
 		while (!ct.IsCancellationRequested)
 		{
 			Message message = await MessageReader.ReadAsync(stream, ct);
-			
-			if(message.Header.Type == MessageType.Disconnect)
+
+			if (message.Header.Type == MessageType.Disconnect)
 				return "Host ended the session.";
-			
-			if(message.Header.Type != MessageType.ScreenFrame)
+
+			if (message.Header.Type != MessageType.ScreenFrame)
 			{
 				Util.WriteLineVerbose($"Ignoring unexpected message {message.Header.Type}.");
 				continue;
 			}
-			
+
 			byte[] payload = message.Payload;
 			const int prefix = ProtocolConstants.FRAME_PREFIX_SIZE;
-			
-			if(payload.Length < prefix)
+
+			if (payload.Length < prefix)
 				throw new InvalidDataException("Malformed frame: payload shorter than prefix.");
-			
+
 			FrameCodec codec = (FrameCodec)payload[0];
 			bool hostCursorVisible = (payload[1] & 1) != 0;
 			int monitor = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(2, 2));
 			int width = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(4, 4)));
 			int height = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(8, 4)));
 			int jpegLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(12, 4)));
-			
-			if(codec != FrameCodec.Jpeg || width <= 0 || height <= 0 || jpegLength != payload.Length - prefix)
+
+			if (codec != FrameCodec.Jpeg || width <= 0 || height <= 0 || jpegLength != payload.Length - prefix)
 				throw new InvalidDataException("Malformed frame header.");
-			
+
 			// send pure JPEG bytes to the browser
 			byte[] packet = new byte[1 + jpegLength];
 			packet[0] = (byte)(hostCursorVisible ? 1 : 0);
 			payload.AsSpan(prefix, jpegLength).CopyTo(packet.AsSpan(1));
 			hub.Publish(packet);
-			
+
 			frameCount++;
 			bytesSinceReport += jpegLength;
-			
+
 			long now = Environment.TickCount64;
-			if(now - lastReport >= 1000)
+			if (now - lastReport >= 1000)
 			{
 				long droppedNow = hub.Dropped;
 				long droppedThisSecond = droppedNow - lastDropped;
@@ -64,7 +64,7 @@ internal static class FrameReceiver
 				lastReport = now;
 			}
 		}
-		
+
 		return null;
 	}
 }

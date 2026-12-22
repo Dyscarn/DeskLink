@@ -19,7 +19,7 @@ namespace DeskLink.Host.Session;
 internal static class ViewerSession
 {
 	private const int WRITE_TIMEOUT_MS = 5_000;
-	
+
 	public static async Task RunAsync(
 		TcpListener listener,
 		X509Certificate2 certificate,
@@ -119,23 +119,23 @@ internal static class ViewerSession
 		using DxgiScreenCapture capture = new();
 		using JpegFrameEncoder encoder = new(HostOptions.Quality);
 		IInputInjector injector = new Win32InputInjector();
-		
+
 		try
 		{
 			IReadOnlyList<MonitorInfo> monitors = capture.Monitors;
-			if(monitors.Count == 0)
+			if (monitors.Count == 0)
 			{
 				status.SetError("No monitors available to capture.");
 				return;
 			}
-			
+
 			int selectedMonitor = HostOptions.MonitorIndex;
-			if(selectedMonitor < 0 || selectedMonitor >= monitors.Count)
+			if (selectedMonitor < 0 || selectedMonitor >= monitors.Count)
 			{
 				Log.Warn("session", $"[warn] Monitor {selectedMonitor} not found, falling back to 0.");
 				selectedMonitor = 0;
 			}
-			
+
 			await MessageWriter.WriteAsync(
 				stream,
 				MessageType.ScreenInfo,
@@ -143,10 +143,10 @@ internal static class ViewerSession
 				ct
 			);
 			status.Authenticated(monitors.Count, selectedMonitor);
-			
+
 			using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			CursorSuppressionState cursorState = new();
-			
+
 			Task controlTask = ReadControlAsync(
 				stream,
 				monitors,
@@ -169,19 +169,19 @@ internal static class ViewerSession
 					sessionCts.Token
 				);
 			}
-			catch (OperationCanceledException) when (!ct.IsCancellationRequested) {  }
+			catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
 			finally
 			{
-				if(ct.IsCancellationRequested)
+				if (ct.IsCancellationRequested)
 					await TrySendDisconnectAsync(stream);
-				
+
 				sessionCts.Cancel();
 
 				try
 				{
 					await controlTask;
 				}
-				catch (OperationCanceledException) {  }
+				catch (OperationCanceledException) { }
 			}
 		}
 		finally
@@ -189,7 +189,7 @@ internal static class ViewerSession
 			injector.ReleaseAll();
 		}
 	}
-	
+
 	private static async Task ReadControlAsync(
 		SslStream stream,
 		IReadOnlyList<MonitorInfo> monitors,
@@ -214,70 +214,70 @@ internal static class ViewerSession
 						sessionCts.Cancel();
 						return;
 					case MessageType.SelectMonitor:
-						if(message.Payload.Length < 2)
+						if (message.Payload.Length < 2)
 						{
 							Util.WriteLineVerbose("[warn] Malformed SelectMonitor payload.");
 							break;
 						}
-						
+
 						int index = BinaryPrimitives.ReadUInt16BigEndian(message.Payload);
-						if(index < 0 || index >= monitors.Count)
+						if (index < 0 || index >= monitors.Count)
 						{
 							Log.Info("warn", $"[warn] Viewer selected unknown monitor {index}.");
 							break;
 						}
-						
+
 						Log.Info("warn", $"Viewer selected monitor {index}.");
 						selectMonitor(index);
 						status.SelectMonitor(index);
 						break;
 					case MessageType.MouseMove:
-						if(!InputCodec.TryReadMouseMove(
+						if (!InputCodec.TryReadMouseMove(
 							message.Payload,
 							out int monitorIndex,
 							out int localX,
 							out int localY))
 							break;
-						
+
 						MonitorInfo? monitor = FindMonitor(monitors, monitorIndex);
-						if(monitor is null)
+						if (monitor is null)
 							break;
-						
+
 						int x = Math.Clamp(localX, 0, monitor.Width - 1);
 						int y = Math.Clamp(localY, 0, monitor.Height - 1);
-						
+
 						injector.MoveMouse(monitor.X + x, monitor.Y + y);
 						cursorState.NotifyViewerMove();
 						break;
 					case MessageType.MouseButton:
-						if(!InputCodec.TryReadMouseButton(message.Payload, out byte button, out bool down))
+						if (!InputCodec.TryReadMouseButton(message.Payload, out byte button, out bool down))
 							break;
-						
+
 						injector.MouseButton((MouseButton)button, down);
 						break;
 					case MessageType.MouseWheel:
-						if(!InputCodec.TryReadMouseWheel(message.Payload, out int delta, out bool horizontal))
+						if (!InputCodec.TryReadMouseWheel(message.Payload, out int delta, out bool horizontal))
 							break;
-						
+
 						injector.MouseWheel(delta, horizontal);
 						break;
 					case MessageType.Keyboard:
-						if(!InputCodec.TryReadKeyboard(message.Payload, out int virtualKey, out bool pressed))
+						if (!InputCodec.TryReadKeyboard(message.Payload, out int virtualKey, out bool pressed))
 							break;
-						
+
 						injector.Key(virtualKey, pressed);
 						break;
 					case MessageType.TextInput:
-						if(message.Payload.Length == 0 || message.Payload.Length > 256)
+						if (message.Payload.Length == 0 || message.Payload.Length > 256)
 							break;
-						
+
 						string text = Encoding.UTF8.GetString(message.Payload);
 						injector.Text(text);
 						break;
 					case MessageType.CursorMode:
-						if(message.Payload.Length != 1)
+						if (message.Payload.Length != 1)
 							break;
-						
+
 						cursorState.SetSuppressWhileMoving(message.Payload[0] != 0);
 						break;
 					case MessageType.ReleaseInputs:
@@ -290,7 +290,7 @@ internal static class ViewerSession
 				}
 			}
 		}
-		catch (OperationCanceledException) {  }
+		catch (OperationCanceledException) { }
 		catch (EndOfStreamException)
 		{
 			sessionCts.Cancel();
@@ -299,7 +299,7 @@ internal static class ViewerSession
 		{
 			sessionCts.Cancel();
 		}
-		catch(InvalidDataException ex)
+		catch (InvalidDataException ex)
 		{
 			status.SetError($"Protocol error: {ex.Message}");
 			sessionCts.Cancel();
@@ -309,16 +309,16 @@ internal static class ViewerSession
 			injector.ReleaseAll();
 		}
 	}
-	
+
 	private static MonitorInfo? FindMonitor(IReadOnlyList<MonitorInfo> monitors, int index)
 	{
-		for(int i = 0; i < monitors.Count; i++)
-			if(monitors[i].Index == index)
+		for (int i = 0; i < monitors.Count; i++)
+			if (monitors[i].Index == index)
 				return monitors[i];
-		
+
 		return null;
 	}
-	
+
 	private static async Task TrySendDisconnectAsync(SslStream stream)
 	{
 		using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(1));
@@ -332,7 +332,7 @@ internal static class ViewerSession
 				timeoutCts.Token
 			);
 		}
-		catch(Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+		catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
 		{
 			Log.Warn("session", $"[warn] Could not send Disconnect to Viewer: {ex.Message}");
 		}
@@ -349,41 +349,41 @@ internal static class ViewerSession
 		CancellationToken ct)
 	{
 		using CancellationTokenSource writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		
+
 		CapturedFrame? lastSent = null;
 		bool? lastDrewCursor = null;
 		int activeMonitor = -1;
-		
+
 		Stopwatch sw = Stopwatch.StartNew();
 		long lastStats = Environment.TickCount64;
-		
+
 		int sent = 0, skipped = 0;
 		long captureMs = 0, encodeMs = 0, writeMs = 0;
-		
+
 		double maxFps = HostOptions.TargetFps;
 		double targetFps = maxFps;
 		StreamTuner tuner = new(HostOptions.Quality, maxFps);
-		
+
 		long nextFrameAt = Stopwatch.GetTimestamp();
 		long sentBytes = 0;
 
 		while (!ct.IsCancellationRequested)
 		{
 			int monitor = getMonitor();
-			
-			if(monitor != activeMonitor)
+
+			if (monitor != activeMonitor)
 			{
-				if(activeMonitor != -1)
+				if (activeMonitor != -1)
 				{
 					Log.Info("session", $"Switching capture to monitor {monitor}.");
 					capture.ResetMonitor(monitor);
 				}
-				
+
 				activeMonitor = monitor;
 				lastSent = null;
 				lastDrewCursor = false;
 			}
-			
+
 			long frameTicks = (long)(Stopwatch.Frequency / targetFps);
 			long frameStart = Stopwatch.GetTimestamp();
 			long t0 = sw.ElapsedMilliseconds;
@@ -391,11 +391,11 @@ internal static class ViewerSession
 			int captureTimeout = suppressRemaining > 0 ? Math.Min(1000, suppressRemaining + 1) : 1000;
 			CapturedFrame? frame = capture.CaptureAsync(monitor, captureTimeout);
 			long t1 = sw.ElapsedMilliseconds;
-			
+
 			bool drawCursor = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS) == 0;
 			bool cursorVisibilityChanged = lastDrewCursor != drawCursor;
-			
-			if(frame is null || (ReferenceEquals(frame, lastSent) && cursorVisibilityChanged))
+
+			if (frame is null || (ReferenceEquals(frame, lastSent) && cursorVisibilityChanged))
 			{
 				skipped++;
 			}
@@ -403,16 +403,16 @@ internal static class ViewerSession
 			{
 				CapturedFrame encodedFrame = drawCursor ? frame : frame with { Cursor = null };
 				bool hostCursorVisible = drawCursor && frame.Cursor is { Visible: true };
-				
+
 				using SKData data = encoder.Encode(encodedFrame);
 				long t2 = sw.ElapsedMilliseconds;
-				
+
 				try
 				{
 					writeCts.CancelAfter(WRITE_TIMEOUT_MS);
 					await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
 				}
-				catch(OperationCanceledException) when (!ct.IsCancellationRequested)
+				catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 				{
 					status.AddEvent("warn", "Frame writes stalled; ending the session.");
 					Log.Info("session", $"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
@@ -422,9 +422,9 @@ internal static class ViewerSession
 				{
 					writeCts.CancelAfter(Timeout.Infinite);
 				}
-				
+
 				long t3 = sw.ElapsedMilliseconds;
-				
+
 				captureMs += t1 - t0;
 				encodeMs += t2 - t1;
 				writeMs += t3 - t2;
@@ -433,22 +433,22 @@ internal static class ViewerSession
 				lastSent = frame;
 				lastDrewCursor = drawCursor;
 			}
-			
+
 			nextFrameAt += frameTicks;
 			long nowTicks = Stopwatch.GetTimestamp();
 			long behind = nowTicks - nextFrameAt;
-			
+
 			if (behind > frameTicks * 2)
 				nextFrameAt = nowTicks;
 			else if (nextFrameAt > nowTicks)
 				await Task.Delay(TimeSpan.FromMilliseconds((nextFrameAt - nowTicks) * 1000.0 / Stopwatch.Frequency), ct);
-			
+
 			long now = Environment.TickCount64;
-			if(now - lastStats >= 1000)
+			if (now - lastStats >= 1000)
 			{
 				double elapsedSec = (now - lastStats) / 1000.0;
 				double avgWorkMs = sent > 0 ? (double)(encodeMs + writeMs) / sent : 0;
-				
+
 				tuner.Update(new StreamSample(
 					avgWorkMs,
 					sentBytes / elapsedSec,
@@ -458,7 +458,7 @@ internal static class ViewerSession
 					HostOptions.Quality,
 					HostOptions.BitrateKbps
 				));
-				
+
 				double actualFps = sent / elapsedSec;
 
 				status.UpdateStream(new HostStreamStats(
@@ -468,13 +468,13 @@ internal static class ViewerSession
 					sent,
 					skipped,
 					avgWorkMs));
-				
+
 				targetFps = tuner.TargetFps;
 				if (encoder.Quality != tuner.Quality)
 					encoder.Quality = tuner.Quality;
-				
+
 				Util.WriteLineVerbose($"sent {sent} skipped {skipped} | monitor {activeMonitor} | q {tuner.Quality} | target {targetFps:0} fps | {sentBytes / elapsedSec / 1024:0} KB/s | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms");
-				
+
 				sent = skipped = 0;
 				sentBytes = 0;
 				captureMs = encodeMs = writeMs = 0;
@@ -482,25 +482,25 @@ internal static class ViewerSession
 			}
 		}
 	}
-	
+
 	private sealed class CursorSuppressionState
 	{
 		private int _suppressWhileMoving;
 		private long _lastViewerMove;
-		
+
 		public void SetSuppressWhileMoving(bool suppress) => Volatile.Write(ref _suppressWhileMoving, suppress ? 1 : 0);
-		
+
 		public void NotifyViewerMove() => Volatile.Write(ref _lastViewerMove, Environment.TickCount64);
-		
+
 		public int GetSuppressionRemainingMs(int windowMs)
 		{
-			if(Volatile.Read(ref _suppressWhileMoving) == 0)
+			if (Volatile.Read(ref _suppressWhileMoving) == 0)
 				return 0;
-			
+
 			long last = Volatile.Read(ref _lastViewerMove);
-			if(last == 0)
+			if (last == 0)
 				return 0;
-			
+
 			long elapsed = Environment.TickCount64 - last;
 			return elapsed >= windowMs ? 0 : (int)(windowMs - elapsed);
 		}

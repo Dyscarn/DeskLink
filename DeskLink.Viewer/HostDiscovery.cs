@@ -117,7 +117,7 @@ internal sealed class HostDiscovery : IDisposable
 
 	private async Task ReceiveLoopAsync(CancellationToken ct)
 	{
-		while(!ct.IsCancellationRequested)
+		while (!ct.IsCancellationRequested)
 		{
 			UdpReceiveResult result;
 
@@ -192,11 +192,11 @@ internal sealed class HostDiscovery : IDisposable
 		{
 			UdpClient udp = new(new IPEndPoint(IPAddress.Any, 0));
 			udp.Client.EnableBroadcast = true;
-	
+
 			Log.Info("discovery", "Searching for DeskLink Hosts on the LAN.");
 			return new HostDiscovery(udp, ct);
 		}
-		catch(Exception ex) when (ex is SocketException or IOException)
+		catch (Exception ex) when (ex is SocketException or IOException)
 		{
 			Log.Warn("discovery", $"LAN discovery unavailable: {ex.Message}");
 			return null;

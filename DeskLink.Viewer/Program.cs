@@ -57,7 +57,7 @@ app.MapPost("/api/session/connect", async (HttpContext context) =>
 {
 	JsonElement? body = await ReadJsonBodyAsync(context);
 
-	if(body is not JsonElement root ||
+	if (body is not JsonElement root ||
 		root.ValueKind != JsonValueKind.Object ||
 		!root.TryGetProperty("host", out JsonElement hostElement) ||
 		hostElement.ValueKind != JsonValueKind.String)
@@ -65,12 +65,12 @@ app.MapPost("/api/session/connect", async (HttpContext context) =>
 
 	string? host = hostElement.GetString();
 
-	if(string.IsNullOrWhiteSpace(host) || !ViewerController.IsValidHost(host))
+	if (string.IsNullOrWhiteSpace(host) || !ViewerController.IsValidHost(host))
 		return Results.Json(new { error = "Invalid host address." }, jsonOptions, statusCode: 400);
 
 	bool started = await controller.ConnectAsync(host);
 
-	if(!started)
+	if (!started)
 		return Results.Json(new { error = "Could not start the session." }, jsonOptions, statusCode: 400);
 
 	return Results.Json(state.Snapshot(), jsonOptions);
@@ -86,7 +86,7 @@ app.MapPost("/api/session/pin", async (HttpContext context) =>
 {
 	JsonElement? body = await ReadJsonBodyAsync(context);
 
-	if(body is not JsonElement root ||
+	if (body is not JsonElement root ||
 		root.ValueKind != JsonValueKind.Object ||
 		!root.TryGetProperty("pin", out JsonElement pinElement) ||
 		pinElement.ValueKind != JsonValueKind.String)
@@ -94,10 +94,10 @@ app.MapPost("/api/session/pin", async (HttpContext context) =>
 
 	string? pin = pinElement.GetString();
 
-	if(string.IsNullOrWhiteSpace(pin) || pin.Length > 64)
+	if (string.IsNullOrWhiteSpace(pin) || pin.Length > 64)
 		return Results.Json(new { error = "Invalid PIN." }, jsonOptions, statusCode: 400);
 
-	if(!prompter.SubmitPin(pin))
+	if (!prompter.SubmitPin(pin))
 		return Results.Json(new { error = "No PIN prompt is active." }, jsonOptions, statusCode: 409);
 
 	return Results.Json(state.Snapshot(), jsonOptions);
@@ -107,13 +107,13 @@ app.MapPost("/api/session/fingerprint", async (HttpContext context) =>
 {
 	JsonElement? body = await ReadJsonBodyAsync(context);
 
-	if(body is not JsonElement root ||
+	if (body is not JsonElement root ||
 		root.ValueKind != JsonValueKind.Object ||
 		!root.TryGetProperty("accept", out JsonElement acceptElement) ||
 		acceptElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
 		return Results.Json(new { error = "Missing accept flag." }, jsonOptions, statusCode: 400);
 
-	if(!prompter.SubmitFingerprint(acceptElement.GetBoolean()))
+	if (!prompter.SubmitFingerprint(acceptElement.GetBoolean()))
 		return Results.Json(new { error = "No fingerprint prompt is active." }, jsonOptions, statusCode: 409);
 
 	return Results.Json(state.Snapshot(), jsonOptions);
@@ -181,9 +181,9 @@ try
 {
 	await app.StartAsync();
 
-	if(ViewerOptions.Host is string initialHost)
+	if (ViewerOptions.Host is string initialHost)
 	{
-		if(ViewerController.IsValidHost(initialHost))
+		if (ViewerController.IsValidHost(initialHost))
 			await controller.ConnectAsync(initialHost);
 		else
 			Log.Warn("viewer", $"Ignoring invalid --host value: {initialHost}");
@@ -193,11 +193,11 @@ try
 
 	await Task.Delay(Timeout.Infinite, cts.Token);
 }
-catch(OperationCanceledException)
+catch (OperationCanceledException)
 {
 	// Ctrl+C
 }
-catch(Exception ex)
+catch (Exception ex)
 {
 	Console.WriteLine($"[error] {ex}");
 }
@@ -212,7 +212,7 @@ finally
 	{
 		await app.StopAsync(stopCts.Token);
 	}
-	catch(Exception ex)
+	catch (Exception ex)
 	{
 		Console.WriteLine($"[warn] Viewer UI shutdown: {ex.Message}");
 	}
@@ -231,7 +231,7 @@ static async Task<JsonElement?> ReadJsonBodyAsync(HttpContext context)
 
 		return element.ValueKind == JsonValueKind.Undefined ? null : element;
 	}
-	catch(JsonException)
+	catch (JsonException)
 	{
 		return null;
 	}
@@ -275,12 +275,12 @@ static async Task ReceiveControlAsync(
 
 		if (discarding)
 		{
-			if(result.EndOfMessage)
+			if (result.EndOfMessage)
 				discarding = false;
 			continue;
 		}
 
-		if(messageBuffer.Length + result.Count > 4096)
+		if (messageBuffer.Length + result.Count > 4096)
 		{
 			Console.WriteLine("[warn] Ignoring oversized WebSocket control message.");
 			messageBuffer.SetLength(0);
@@ -350,11 +350,11 @@ static async Task HandleSelectAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!root.TryGetProperty("monitor", out JsonElement monitorElement) ||
+	if (!root.TryGetProperty("monitor", out JsonElement monitorElement) ||
 		!monitorElement.TryGetInt32(out int index))
 		return;
 
-	if(!state.SelectMonitor(index))
+	if (!state.SelectMonitor(index))
 	{
 		Console.WriteLine($"[warn] Viewer selected invalid monitor {index}.");
 		return;
@@ -371,13 +371,13 @@ static async Task HandleMoveAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!root.TryGetProperty("x", out JsonElement xElement) || !xElement.TryGetInt32(out int x) ||
+	if (!root.TryGetProperty("x", out JsonElement xElement) || !xElement.TryGetInt32(out int x) ||
 		!root.TryGetProperty("y", out JsonElement yElement) || !yElement.TryGetInt32(out int y))
 		return;
 
 	int selected = state.SelectedMonitor;
 	MonitorInfo? monitor = snapshot.Monitors.FirstOrDefault(m => m.Index == selected);
-	if(monitor is null)
+	if (monitor is null)
 		return;
 
 	x = Math.Clamp(x, 0, monitor.Width - 1);
@@ -392,7 +392,7 @@ static async Task HandleButtonAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!root.TryGetProperty("button", out JsonElement buttonElement) ||
+	if (!root.TryGetProperty("button", out JsonElement buttonElement) ||
 		!buttonElement.TryGetInt32(out int button) ||
 		button < 0 || button > InputCodec.MAX_BUTTON ||
 		!TryReadBool(root, "down", out bool down))
@@ -407,7 +407,7 @@ static async Task HandleWheelAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!root.TryGetProperty("delta", out JsonElement deltaElement) ||
+	if (!root.TryGetProperty("delta", out JsonElement deltaElement) ||
 		!deltaElement.TryGetInt32(out int delta) || delta == 0)
 		return;
 
@@ -422,7 +422,7 @@ static async Task HandleKeyAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!root.TryGetProperty("key", out JsonElement keyElement) ||
+	if (!root.TryGetProperty("key", out JsonElement keyElement) ||
 		!keyElement.TryGetInt32(out int key) ||
 		key <= 0 || key > 0xFF ||
 		!TryReadBool(root, "down", out bool down))
@@ -437,12 +437,12 @@ static async Task HandleTextAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!root.TryGetProperty("text", out JsonElement textElement) ||
+	if (!root.TryGetProperty("text", out JsonElement textElement) ||
 		textElement.ValueKind != JsonValueKind.String)
 		return;
 
 	string? text = textElement.GetString();
-	if(string.IsNullOrEmpty(text) || text.Length > 64)
+	if (string.IsNullOrEmpty(text) || text.Length > 64)
 		return;
 
 	byte[] payload = Encoding.UTF8.GetBytes(text);
@@ -454,7 +454,7 @@ static async Task HandleCursorAsync(
 	ViewerStreamingSnapshot snapshot,
 	CancellationToken ct)
 {
-	if(!TryReadBool(root, "suppressWhileMoving", out bool suppress))
+	if (!TryReadBool(root, "suppressWhileMoving", out bool suppress))
 		return;
 
 	byte[] payload = new byte[] { suppress ? (byte)1 : (byte)0 };
@@ -464,10 +464,10 @@ static async Task HandleCursorAsync(
 static bool TryReadBool(JsonElement root, string property, out bool value)
 {
 	value = false;
-	if(!root.TryGetProperty(property, out JsonElement element))
+	if (!root.TryGetProperty(property, out JsonElement element))
 		return false;
 
-	if(element.ValueKind == JsonValueKind.True)
+	if (element.ValueKind == JsonValueKind.True)
 	{
 		value = true;
 		return true;
@@ -482,7 +482,7 @@ static async Task SendSessionStateAsync(
 	bool viewerStopping,
 	CancellationToken ct)
 {
-	if(ws.State != WebSocketState.Open)
+	if (ws.State != WebSocketState.Open)
 		return;
 
 	ViewerStateSnapshot current = state.Snapshot();
@@ -524,18 +524,18 @@ static async Task SendMonitorsAsync(
 
 static async Task SendCurrentSessionStateAsync(WebSocket ws, ViewerState state, bool viewerStopping)
 {
-	if(ws.State != WebSocketState.Open)
+	if (ws.State != WebSocketState.Open)
 		return;
 
 	using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(2));
 
-	if(viewerStopping)
+	if (viewerStopping)
 	{
 		await SendSessionStateAsync(ws, state, true, timeoutCts.Token);
 		return;
 	}
 
-	if(state.State == ViewerSessionState.Streaming)
+	if (state.State == ViewerSessionState.Streaming)
 		return;
 
 	await SendSessionStateAsync(ws, state, false, timeoutCts.Token);
@@ -543,7 +543,7 @@ static async Task SendCurrentSessionStateAsync(WebSocket ws, ViewerState state, 
 
 static async Task TryCloseWebSocketAsync(WebSocket ws)
 {
-	if(ws.State != WebSocketState.Open)
+	if (ws.State != WebSocketState.Open)
 		return;
 
 	using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(1));
@@ -551,7 +551,7 @@ static async Task TryCloseWebSocketAsync(WebSocket ws)
 	{
 		await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeoutCts.Token);
 	}
-	catch(Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException or InvalidOperationException)
+	catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException or InvalidOperationException)
 	{
 		Util.WriteLineVerbose($"[warn] Could not close browser WebSocket: {ex.Message}");
 	}

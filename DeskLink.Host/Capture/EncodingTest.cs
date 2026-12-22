@@ -45,8 +45,8 @@ internal static class EncodingTest
 				}
 				sw.Stop();
 
-				using(SKData output = enc.Encode(frame))
-				using(FileStream fs = File.Create($"capture-{i}-q{q}.jpg"))
+				using (SKData output = enc.Encode(frame))
+				using (FileStream fs = File.Create($"capture-{i}-q{q}.jpg"))
 					fs.Write(output.AsSpan());
 
 				double ms = sw.Elapsed.TotalMilliseconds / iterations;

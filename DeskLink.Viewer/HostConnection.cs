@@ -11,12 +11,12 @@ namespace DeskLink.Viewer;
 
 sealed class AuthFailedException : Exception
 {
-	public AuthFailedException(string message) : base(message) {  }
+	public AuthFailedException(string message) : base(message) { }
 }
 
 sealed class ViewerFatalException : Exception
 {
-	public ViewerFatalException(string message) : base(message) {  }
+	public ViewerFatalException(string message) : base(message) { }
 }
 
 sealed class HostConnection : IAsyncDisposable
@@ -25,12 +25,12 @@ sealed class HostConnection : IAsyncDisposable
 	private const int TLS_TIMEOUT_MS = 10_000;
 	private const int HANDSHAKE_TIMEOUT_MS = 10_000;
 	private const int SEND_TIMEOUT_MS = 2_000;
-	
+
 	private readonly TcpClient _client;
 	private readonly SemaphoreSlim _writeLock = new(1, 1);
 	private readonly CancellationTokenSource _sessionCts;
 	private int _disposed;
-	
+
 	private HostConnection(
 		TcpClient client,
 		SslStream stream,
@@ -48,14 +48,14 @@ sealed class HostConnection : IAsyncDisposable
 		PinnedFingerprint = pinnedFingerprint;
 		_sessionCts = CancellationTokenSource.CreateLinkedTokenSource(viewerToken);
 	}
-	
+
 	public SslStream Stream { get; }
 	public IReadOnlyList<MonitorInfo> Monitors { get; }
 	public int HostSelectedMonitor { get; }
 	public string Pin { get; }
 	public string? PinnedFingerprint { get; }
 	public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
-	
+
 	public CancellationToken SessionToken
 	{
 		get
@@ -70,7 +70,7 @@ sealed class HostConnection : IAsyncDisposable
 			}
 		}
 	}
-	
+
 	public static async Task<HostConnection> ConnectAsync(
 		string host,
 		string? pin,
@@ -83,7 +83,7 @@ sealed class HostConnection : IAsyncDisposable
 
 		try
 		{
-			using(CancellationTokenSource connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+			using (CancellationTokenSource connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
 			{
 				connectCts.CancelAfter(CONNECT_TIMEOUT_MS);
 
@@ -91,7 +91,7 @@ sealed class HostConnection : IAsyncDisposable
 				{
 					await client.ConnectAsync(host, ProtocolConstants.NET_PORT, connectCts.Token);
 				}
-				catch(OperationCanceledException) when (!ct.IsCancellationRequested)
+				catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 				{
 					throw new IOException("Timed out connecting to the host.");
 				}
@@ -108,14 +108,14 @@ sealed class HostConnection : IAsyncDisposable
 				leaveInnerStreamOpen: false,
 				userCertificateValidationCallback: (_, certificate, _, _) =>
 				{
-					if(certificate is not X509Certificate2 certificate2)
+					if (certificate is not X509Certificate2 certificate2)
 					{
 						certificateRejected = true;
 						return false;
 					}
 
 					DateTime now = DateTime.UtcNow;
-					if(now < certificate2.NotBefore.ToUniversalTime() || now > certificate2.NotAfter.ToUniversalTime())
+					if (now < certificate2.NotBefore.ToUniversalTime() || now > certificate2.NotAfter.ToUniversalTime())
 					{
 						certificateRejected = true;
 						return false;
@@ -124,7 +124,7 @@ sealed class HostConnection : IAsyncDisposable
 					string actualFingerprint = AuthenticationUtil.GetCertificateFingerprint(certificate2);
 					pendingFingerprint = actualFingerprint;
 
-					if(firstConnection)
+					if (firstConnection)
 						return true;
 
 					bool matches = string.Equals(actualFingerprint, pinnedFingerprint, StringComparison.OrdinalIgnoreCase);
@@ -147,24 +147,24 @@ sealed class HostConnection : IAsyncDisposable
 					tlsCts.Token
 				);
 			}
-			catch(AuthenticationException) when (certificateRejected)
+			catch (AuthenticationException) when (certificateRejected)
 			{
 				throw new ViewerFatalException("The host's certificate does not match the pinned fingerprint.");
 			}
-			catch(AuthenticationException ex)
+			catch (AuthenticationException ex)
 			{
 				throw new IOException($"TLS handshake failed: {ex.Message}", ex);
 			}
-			catch(OperationCanceledException) when (!ct.IsCancellationRequested)
+			catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 			{
 				throw new IOException("Timed out during the TLS handshake.");
 			}
 
 			Log.Verbose("auth", "TLS established.");
 
-			if(firstConnection)
+			if (firstConnection)
 			{
-				if(pendingFingerprint == null)
+				if (pendingFingerprint == null)
 					throw new ViewerFatalException("The host did not present a certificate.");
 
 				bool accepted = await prompter.ConfirmFingerprintAsync(
@@ -173,23 +173,23 @@ sealed class HostConnection : IAsyncDisposable
 					ct
 				);
 
-				if(!accepted)
+				if (!accepted)
 					throw new ViewerFatalException("The host's fingerprint was rejected.");
 			}
 
 			Message challengeMessage = await ReadHandshakeAsync(stream, ct);
 
-			if(challengeMessage.Header.Type != MessageType.AuthChallenge)
+			if (challengeMessage.Header.Type != MessageType.AuthChallenge)
 				throw new InvalidDataException($"Expected an authentication challenge, got {challengeMessage.Header.Type}.");
 
-			if(challengeMessage.Payload.Length != 64)
+			if (challengeMessage.Payload.Length != 64)
 				throw new InvalidDataException("Invalid authentication challenge.");
 
 			// first 32 bytes are the cert hash, the rest is the challenge
 			byte[] serverCertHash = challengeMessage.Payload[..32];
 			byte[] challenge = challengeMessage.Payload[32..];
 
-			if(firstConnection)
+			if (firstConnection)
 			{
 				Util.WriteLines([
 					"Make sure to verify that this challenge was also sent",
@@ -207,7 +207,7 @@ sealed class HostConnection : IAsyncDisposable
 			{
 				string? enteredPin = await prompter.RequestPinAsync(host, null, ct);
 
-				if(string.IsNullOrWhiteSpace(enteredPin))
+				if (string.IsNullOrWhiteSpace(enteredPin))
 					throw new ViewerFatalException("No PIN was entered.");
 
 				usedPin = enteredPin.Trim();
@@ -227,15 +227,15 @@ sealed class HostConnection : IAsyncDisposable
 
 			Message result = await ReadHandshakeAsync(stream, ct);
 
-			if(result.Header.Type == MessageType.AuthFailure)
+			if (result.Header.Type == MessageType.AuthFailure)
 				throw new AuthFailedException("Authentication failed.");
 
-			if(result.Header.Type != MessageType.AuthSuccess)
+			if (result.Header.Type != MessageType.AuthSuccess)
 				throw new InvalidDataException($"Unexpected authentication response: {result.Header.Type}.");
 
 			string? resolvedFingerprint = pinnedFingerprint;
 
-			if(firstConnection)
+			if (firstConnection)
 			{
 				resolvedFingerprint = pendingFingerprint ??
 					throw new ViewerFatalException("The host did not present a certificate.");
@@ -245,17 +245,17 @@ sealed class HostConnection : IAsyncDisposable
 
 			Message screenInfo = await ReadHandshakeAsync(stream, ct);
 
-			if(screenInfo.Header.Type != MessageType.ScreenInfo)
+			if (screenInfo.Header.Type != MessageType.ScreenInfo)
 				throw new InvalidDataException($"Expected ScreenInfo, got {screenInfo.Header.Type}.");
 
 			MonitorList monitorList = MonitorInfoCodec.Deserialize(screenInfo.Payload);
 			IReadOnlyList<MonitorInfo> monitors = monitorList.Monitors;
 
-			if(monitors.Count == 0)
+			if (monitors.Count == 0)
 				throw new IOException("Host reported no monitors.");
 
 			Console.WriteLine($"Host has {monitors.Count} monitor(s):");
-			foreach(MonitorInfo monitor in monitors)
+			foreach (MonitorInfo monitor in monitors)
 				Console.WriteLine($"  [{monitor.Index}] {monitor.DeviceName} {monitor.Width}x{monitor.Height} at {monitor.X},{monitor.Y}{(monitor.IsPrimary ? " (primary)" : "")}");
 
 			return new HostConnection(
@@ -270,7 +270,7 @@ sealed class HostConnection : IAsyncDisposable
 		}
 		catch
 		{
-			if(stream != null)
+			if (stream != null)
 				await stream.DisposeAsync();
 
 			client.Dispose();
@@ -294,7 +294,7 @@ sealed class HostConnection : IAsyncDisposable
 		CancellationToken ct,
 		bool linkSessionToken)
 	{
-		if(IsDisposed)
+		if (IsDisposed)
 			return false;
 
 		using CancellationTokenSource timeoutCts = linkSessionToken
@@ -317,7 +317,7 @@ sealed class HostConnection : IAsyncDisposable
 				_writeLock.Release();
 			}
 		}
-		catch(Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
+		catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
 		{
 			Util.WriteLineVerbose($"[warn] Could not send {type} to Host: {ex.Message}");
 			return false;
@@ -326,7 +326,7 @@ sealed class HostConnection : IAsyncDisposable
 
 	public async ValueTask DisposeAsync()
 	{
-		if(Interlocked.Exchange(ref _disposed, 1) != 0)
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 			return;
 
 		_sessionCts.Cancel();
@@ -335,7 +335,7 @@ sealed class HostConnection : IAsyncDisposable
 		{
 			await Stream.DisposeAsync();
 		}
-		catch(Exception ex)
+		catch (Exception ex)
 		{
 			Util.WriteLineVerbose($"[warn] Error closing the host connection: {ex.Message}");
 		}
@@ -354,7 +354,7 @@ sealed class HostConnection : IAsyncDisposable
 		{
 			return await MessageReader.ReadAsync(stream, timeoutCts.Token);
 		}
-		catch(OperationCanceledException) when (!ct.IsCancellationRequested)
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 		{
 			throw new IOException("Timed out waiting for the host.");
 		}

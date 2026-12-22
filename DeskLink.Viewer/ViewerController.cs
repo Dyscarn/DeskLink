@@ -42,7 +42,7 @@ internal sealed class ViewerController : IAsyncDisposable
 
 	public async Task<bool> ConnectAsync(string host)
 	{
-		if(!IsValidHost(host))
+		if (!IsValidHost(host))
 			return false;
 
 		host = host.Trim();
@@ -51,7 +51,7 @@ internal sealed class ViewerController : IAsyncDisposable
 
 		try
 		{
-			if(_disposed)
+			if (_disposed)
 				return false;
 
 			await StopCurrentAsync();
@@ -93,25 +93,25 @@ internal sealed class ViewerController : IAsyncDisposable
 		_sessionCts = null;
 		_sessionTask = null;
 
-		if(cts != null)
+		if (cts != null)
 		{
 			try
 			{
 				cts.Cancel();
 			}
-			catch(ObjectDisposedException)
+			catch (ObjectDisposedException)
 			{
 				// already disposed
 			}
 		}
 
-		if(task != null)
+		if (task != null)
 		{
 			try
 			{
 				await task;
 			}
-			catch(Exception)
+			catch (Exception)
 			{
 				// a cancelled session is expected to throw
 			}

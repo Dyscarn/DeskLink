@@ -51,7 +51,7 @@ internal sealed class DiscoveryResponder : IDisposable
 			Log.Info("discovery", $"LAN discovery listening on UDP {DiscoveryProtocol.DISCOVERY_PORT}.");
 			return responder;
 		}
-		catch(Exception ex) when (ex is SocketException or IOException)
+		catch (Exception ex) when (ex is SocketException or IOException)
 		{
 			Log.Warn("discovery", $"LAN discovery unavailable on UDP {DiscoveryProtocol.DISCOVERY_PORT}.");
 			return null;

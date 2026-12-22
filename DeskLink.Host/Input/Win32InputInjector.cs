@@ -38,48 +38,48 @@ internal sealed class Win32InputInjector : IInputInjector
 	private readonly object _lock = new();
 	private readonly HashSet<int> _keysDown = new();
 	private readonly HashSet<MouseButton> _buttonsDown = new();
-	
+
 	public void Key(int virtualKey, bool down)
 	{
-		if(virtualKey <= 0 || virtualKey > 0xFF)
+		if (virtualKey <= 0 || virtualKey > 0xFF)
 			return;
 
 		lock (_lock)
 		{
 			// repeated keydowns are forwarded on purpose so holding a key repeats on the host
-			if(down)
+			if (down)
 				_keysDown.Add(virtualKey);
-			else if(!_keysDown.Remove(virtualKey))
+			else if (!_keysDown.Remove(virtualKey))
 				return;
-			
+
 			SendKey(virtualKey, down);
 		}
 	}
 
 	public void MouseButton(MouseButton button, bool down)
 	{
-		if(!TryGetButtonFlags(button, down, out uint flags, out uint mouseData))
+		if (!TryGetButtonFlags(button, down, out uint flags, out uint mouseData))
 			return;
 
 		lock (_lock)
 		{
 			if (down)
 			{
-				if(!_buttonsDown.Add(button))
+				if (!_buttonsDown.Add(button))
 					return;
 			}
-			else if(!_buttonsDown.Remove(button))
+			else if (!_buttonsDown.Remove(button))
 				return;
-			
+
 			SendMouse(0, 0, mouseData, flags);
 		}
 	}
 
 	public void MouseWheel(int delta, bool horizontal)
 	{
-		if(delta == 0)
+		if (delta == 0)
 			return;
-		
+
 		SendMouse(0, 0, unchecked((uint)delta), horizontal ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL);
 	}
 
@@ -89,10 +89,10 @@ internal sealed class Win32InputInjector : IInputInjector
 		int top = NativeMethods.GetSystemMetrics(SM_YVIRTUALSCREEN);
 		int width = NativeMethods.GetSystemMetrics(SM_CXVIRTUALSCREEN);
 		int height = NativeMethods.GetSystemMetrics(SM_CYVIRTUALSCREEN);
-		
-		if(width <= 1 || height <= 1)
+
+		if (width <= 1 || height <= 1)
 			return;
-		
+
 		int normalizedX = (int)Math.Round((x - left) * (double)NORMALIZED_COORD_MAX / (width - 1));
 		int normalizedY = (int)Math.Round((y - top) * (double)NORMALIZED_COORD_MAX / (height - 1));
 
@@ -111,27 +111,27 @@ internal sealed class Win32InputInjector : IInputInjector
 	{
 		lock (_lock)
 		{
-			if(_buttonsDown.Count > 0)
+			if (_buttonsDown.Count > 0)
 			{
 				MouseButton[] buttons = _buttonsDown.ToArray();
 				_buttonsDown.Clear();
-				
-				foreach(MouseButton button in buttons)
-					if(TryGetButtonFlags(button, false, out uint flags, out uint mouseData))
+
+				foreach (MouseButton button in buttons)
+					if (TryGetButtonFlags(button, false, out uint flags, out uint mouseData))
 						SendMouse(0, 0, mouseData, flags);
 			}
-			
-			if(_keysDown.Count > 0)
+
+			if (_keysDown.Count > 0)
 			{
 				int[] keys = _keysDown.ToArray();
 				_keysDown.Clear();
-				
-				foreach(int key in keys)
+
+				foreach (int key in keys)
 					SendKey(key, false);
 			}
 		}
 	}
-	
+
 	private static bool TryGetButtonFlags(MouseButton button, bool down, out uint flags, out uint mouseData)
 	{
 		mouseData = 0;
@@ -160,7 +160,7 @@ internal sealed class Win32InputInjector : IInputInjector
 				return false;
 		}
 	}
-	
+
 	private static void SendMouse(int dx, int dy, uint mouseData, uint flags)
 	{
 		NativeMethods.INPUT input = new()
@@ -177,20 +177,20 @@ internal sealed class Win32InputInjector : IInputInjector
 				},
 			},
 		};
-		
+
 		NativeMethods.SendInput(input);
 	}
-	
+
 	private static void SendKey(int virtualKey, bool down)
 	{
 		uint scan = NativeMethods.MapVirtualKey((uint)virtualKey, MAPVK_VK_TO_VSC_EX);
 		uint high = scan >> 8;
 		bool extended = high == 0xE0 || high == 0xE1;
-		
+
 		uint flags = down ? 0 : KEYEVENTF_KEYUP;
-		if(extended)
+		if (extended)
 			flags |= KEYEVENTF_EXTENDEDKEY;
-		
+
 		NativeMethods.INPUT input = new()
 		{
 			type = INPUT_KEYBOARD,
@@ -204,22 +204,22 @@ internal sealed class Win32InputInjector : IInputInjector
 				},
 			},
 		};
-		
+
 		NativeMethods.SendInput(input);
 	}
-	
+
 	public void Text(string text)
 	{
-		if(string.IsNullOrEmpty(text))
+		if (string.IsNullOrEmpty(text))
 			return;
-		
-		foreach(char c in text)
+
+		foreach (char c in text)
 		{
 			SendUnicode(c, false);
 			SendUnicode(c, true);
 		}
 	}
-	
+
 	private static void SendUnicode(char codeUnit, bool up)
 	{
 		NativeMethods.INPUT input = new()

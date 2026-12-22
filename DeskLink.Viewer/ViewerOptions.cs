@@ -6,9 +6,9 @@ internal static class ViewerOptions
 
 	public static void Init(string[] args)
 	{
-		for(int i = 0; i < args.Length; i++)
+		for (int i = 0; i < args.Length; i++)
 		{
-			if(args[i] == "--host" && i + 1 < args.Length)
+			if (args[i] == "--host" && i + 1 < args.Length)
 			{
 				Host = args[++i];
 				continue;

@@ -18,9 +18,9 @@ public enum MessageType : byte
 	AuthResponse = 12,
 	AuthSuccess = 13,
 	AuthFailure = 14,
-	
+
 	SelectMonitor = 15,
-	
+
 	MouseWheel = 16,
 	TextInput = 17,
 	CursorMode = 18,

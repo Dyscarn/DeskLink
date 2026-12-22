@@ -27,7 +27,7 @@ public sealed class JpegFrameEncoder : IFrameEncoder
 		}
 
 		Marshal.Copy(f.BgraPixels, 0, _bitmap.GetPixels(), f.BgraPixels.Length);
-		if(f.Cursor is { Visible: true } cursor)
+		if (f.Cursor is { Visible: true } cursor)
 			CursorCompositor.Draw(_bitmap.GetPixelSpan(), f.Width, f.Height, _bitmap.RowBytes, cursor);
 		return _bitmap.Encode(SKEncodedImageFormat.Jpeg, _quality);
 	}

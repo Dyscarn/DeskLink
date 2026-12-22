@@ -16,46 +16,46 @@ public sealed record HostOptions
 	{
 		CaptureTest = args.Contains("--capture-test");
 		EncodeTest = args.Contains("--encode-test");
-		
-		for(int i = 0; i < args.Length; i++)
+
+		for (int i = 0; i < args.Length; i++)
 		{
-			if(args[i] == "--bind" && i + 1 < args.Length)
+			if (args[i] == "--bind" && i + 1 < args.Length)
 			{
 				BindAddress = args[++i];
 				continue;
 			}
-			
-			if(args[i] == "--fps" && i + 1 < args.Length && int.TryParse(args[++i], out int fps))
+
+			if (args[i] == "--fps" && i + 1 < args.Length && int.TryParse(args[++i], out int fps))
 			{
 				TargetFps = Math.Clamp(fps, 5, 60);
 				continue;
 			}
-			
-			if(args[i] == "--monitor" && i + 1 < args.Length && int.TryParse(args[++i], out int monitor))
+
+			if (args[i] == "--monitor" && i + 1 < args.Length && int.TryParse(args[++i], out int monitor))
 			{
 				MonitorIndex = Math.Max(0, monitor);
 				continue;
 			}
-			
-			if(args[i] == "--ui-port" && i + 1 < args.Length && int.TryParse(args[++i], out int uiPort))
+
+			if (args[i] == "--ui-port" && i + 1 < args.Length && int.TryParse(args[++i], out int uiPort))
 			{
 				UiPort = Math.Clamp(uiPort, 1024, 65535);
 				continue;
 			}
-			
-			if(args[i] == "--pin" && i + 1 < args.Length && args[i + 1].Length == 8 && args[i + 1].All(char.IsDigit))
+
+			if (args[i] == "--pin" && i + 1 < args.Length && args[i + 1].Length == 8 && args[i + 1].All(char.IsDigit))
 			{
 				Pin = args[++i];
 				continue;
 			}
-			
-			if(args[i] == "--quality" && i + 1 < args.Length && int.TryParse(args[++i], out int quality))
+
+			if (args[i] == "--quality" && i + 1 < args.Length && int.TryParse(args[++i], out int quality))
 			{
 				Quality = Math.Clamp(quality, 30, 95);
 				continue;
 			}
-			
-			if(args[i] == "--bitrate" && i + 1 < args.Length && int.TryParse(args[++i], out int bitrate))
+
+			if (args[i] == "--bitrate" && i + 1 < args.Length && int.TryParse(args[++i], out int bitrate))
 			{
 				BitrateKbps = bitrate <= 0 ? 0 : Math.Clamp(bitrate, 500, 100_000);
 				continue;

@@ -15,7 +15,7 @@ public static class SocketTuning
 			socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 3);
 			socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
 		}
-		catch(SocketException)
+		catch (SocketException)
 		{
 			// older platforms don't expose per-socket keepalive tuning; OS defaults still apply
 		}

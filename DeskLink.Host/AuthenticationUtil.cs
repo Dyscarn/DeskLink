@@ -22,37 +22,37 @@ class AuthenticationUtil
 		CryptographicOperations.ZeroMemory(pinKey);
 		return result;
 	}
-	
+
 	public sealed record LanCandidate(IPAddress Address, string InterfaceName, string Description, NetworkInterfaceType Type)
 	{
 		public bool IsPrivate => Util.IsPrivateLanIpv4(Address);
 		public bool IsLinkLocal => Util.IsLinkLocalIpv4(Address);
 	}
-	
+
 	private static int Rank(LanCandidate c) => c.IsPrivate ? 0 : c.IsLinkLocal ? 1 : 2;
 	public static List<LanCandidate> GetLanCandidates()
 	{
 		List<LanCandidate> candidates = new();
-		
-		foreach(NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+
+		foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
 		{
-			if(ni.OperationalStatus != OperationalStatus.Up)
+			if (ni.OperationalStatus != OperationalStatus.Up)
 				continue;
-			if(ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+			if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
 				continue;
-			
-			foreach(UnicastIPAddressInformation addr in ni.GetIPProperties().UnicastAddresses)
+
+			foreach (UnicastIPAddressInformation addr in ni.GetIPProperties().UnicastAddresses)
 			{
 				IPAddress ip = addr.Address;
-				if(ip.AddressFamily != AddressFamily.InterNetwork)
+				if (ip.AddressFamily != AddressFamily.InterNetwork)
 					continue;
-				if(IPAddress.IsLoopback(ip))
+				if (IPAddress.IsLoopback(ip))
 					continue;
-				
+
 				candidates.Add(new LanCandidate(ip, ni.Name, ni.Description, ni.NetworkInterfaceType));
 			}
 		}
-		
+
 		candidates.Sort((a, b) => Rank(a).CompareTo(Rank(b)));
 		return candidates;
 	}

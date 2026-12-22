@@ -40,7 +40,7 @@ internal sealed record HostStreamStats(
 internal sealed class HostStatus
 {
 	private readonly object _lock = new();
-	
+
 	private HostSessionState _state = HostSessionState.Starting;
 	private string _pin = "";
 	private string _fingerprint = "";
@@ -51,7 +51,7 @@ internal sealed class HostStatus
 	private int _selectedMonitor = -1;
 	private string? _lastError;
 	private DateTimeOffset? _sessionStartedAt;
-	
+
 	public void Initialize(
 		string pin,
 		string fingerprint,
@@ -66,14 +66,14 @@ internal sealed class HostStatus
 			_reachableAddresses = reachableAddresses;
 			_state = HostSessionState.Waiting;
 		}
-		
+
 		AddEvent("info", "Waiting for a viewer.");
 	}
-	
+
 	public void ViewerConnected(string address)
 	{
 		int session;
-		
+
 		lock (_lock)
 		{
 			_state = HostSessionState.Authenticating;
@@ -82,10 +82,10 @@ internal sealed class HostStatus
 			_stream = null;
 			session = ++_sessionCount;
 		}
-		
+
 		AddEvent("info", $"Viewer connected from {address} (session #{session})");
 	}
-	
+
 	public void Authenticated(int monitorCount, int selectedMonitor)
 	{
 		lock (_lock)
@@ -95,26 +95,26 @@ internal sealed class HostStatus
 			_selectedMonitor = selectedMonitor;
 			_sessionStartedAt = DateTimeOffset.UtcNow;
 		}
-		
+
 		AddEvent("info", $"Authenticated; {monitorCount} monitor(s), selected {selectedMonitor}.");
 	}
-	
+
 	public void SelectMonitor(int index)
 	{
 		lock (_lock)
 			_selectedMonitor = index;
-		
+
 		AddEvent("info", $"Viewer selected monitor {index}.");
 	}
-	
+
 	public void SetError(string message)
 	{
 		lock (_lock)
 			_lastError = message;
-		
+
 		AddEvent("error", message);
 	}
-	
+
 	public void ViewerDisconnected()
 	{
 		lock (_lock)
@@ -126,10 +126,10 @@ internal sealed class HostStatus
 			_sessionStartedAt = null;
 			_stream = null;
 		}
-		
+
 		AddEvent("info", "Viewer disconnected.");
 	}
-	
+
 	public void SetStopped()
 	{
 		lock (_lock)
@@ -141,10 +141,10 @@ internal sealed class HostStatus
 			_sessionStartedAt = null;
 			_stream = null;
 		}
-		
+
 		AddEvent("info", "Host stopped.");
 	}
-	
+
 	public HostStatusSnapshot Snapshot()
 	{
 		lock (_lock)
@@ -167,7 +167,7 @@ internal sealed class HostStatus
 			);
 		}
 	}
-	
+
 	private const int MAX_EVENTS = 30;
 
 	private readonly Queue<HostEvent> _events = new();

@@ -210,20 +210,20 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			try
 			{
 				bool pointerChanged = false;
-				
-				if(info.PointerShapeBufferSize > 0)
+
+				if (info.PointerShapeBufferSize > 0)
 				{
 					CapturePointerShape(dup, info.PointerShapeBufferSize, slot);
 					pointerChanged = true;
 				}
-				
-				if(info.LastMouseUpdateTime != 0)
+
+				if (info.LastMouseUpdateTime != 0)
 				{
 					Int2 pos = info.PointerPosition.Position;
 					int x = pos.X, y = pos.Y;
 					bool visible = info.PointerPosition.Visible;
-					
-					if(slot.CursorX != x || slot.CursorY != y || slot.CursorVisible != visible)
+
+					if (slot.CursorX != x || slot.CursorY != y || slot.CursorVisible != visible)
 					{
 						slot.CursorX = x;
 						slot.CursorY = y;
@@ -231,7 +231,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 						pointerChanged = true;
 					}
 				}
-				
+
 				// no new frame since last time, hand back the old one so the viewer isn't staring at black
 				if (info.LastPresentTime == 0 && slot.LastFrame is not null)
 				{
@@ -303,19 +303,19 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			}
 		}
 	}
-	
+
 	private static CursorOverlay? BuildCursor(OutputSlot slot)
 	{
-		if(!slot.HasCursorShape || slot.CursorPixels is null)
+		if (!slot.HasCursorShape || slot.CursorPixels is null)
 			return null;
-		
+
 		int width = (int)slot.CursorShape.Width;
 		int height = (int)slot.CursorShape.Height;
 		int pitch = (int)slot.CursorShape.Pitch;
-		
-		if(width <= 0 || height <= 0 || pitch <= 0 || slot.CursorPixels.Length == 0)
+
+		if (width <= 0 || height <= 0 || pitch <= 0 || slot.CursorPixels.Length == 0)
 			return null;
-		
+
 		CursorShapeType? shapeType = slot.CursorShape.Type switch
 		{
 			(uint)PointerShapeType.Color => CursorShapeType.Color,
@@ -323,10 +323,10 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			(uint)PointerShapeType.Monochrome => CursorShapeType.Monochrome,
 			_ => null,
 		};
-		
-		if(shapeType is null)
+
+		if (shapeType is null)
 			return null;
-		
+
 		return new CursorOverlay(
 			slot.CursorX,
 			slot.CursorY,
@@ -338,7 +338,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			slot.CursorPixels
 		);
 	}
-	
+
 	private static void CapturePointerShape(IDXGIOutputDuplication dup, uint bufferSize, OutputSlot slot)
 	{
 		uint size = bufferSize;
@@ -349,18 +349,18 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 			try
 			{
 				Result result = dup.GetFramePointerShape(size, buffer, out uint required, out OutduplPointerShapeInfo shapeInfo);
-				
-				if(result == Vortice.DXGI.ResultCode.MoreData)
+
+				if (result == Vortice.DXGI.ResultCode.MoreData)
 				{
 					size = required;
 					continue;
 				}
-				
+
 				result.CheckError();
-				
+
 				byte[] pixels = new byte[required];
 				Marshal.Copy(buffer, pixels, 0, (int)required);
-				
+
 				slot.CursorPixels = pixels;
 				slot.CursorShape = shapeInfo;
 				slot.HasCursorShape = true;
@@ -392,7 +392,7 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 		foreach (OutputSlot s in _slots) s.Dispose();
 		_factory?.Dispose();
 	}
-	
+
 	public void ResetMonitor(int monitorIndex)
 	{
 		Recreate(_slots[monitorIndex]);

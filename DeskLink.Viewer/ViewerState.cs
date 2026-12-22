@@ -39,7 +39,7 @@ sealed class ViewerState
 	private string? _fingerprint;
 	private FrameHub? _hub;
 	private HostConnection? _connection;
-	
+
 	public ViewerSessionState State
 	{
 		get { lock (_lock) return _state; }
@@ -49,12 +49,12 @@ sealed class ViewerState
 	{
 		get { lock (_lock) return _host; }
 	}
-	
+
 	public string? Reason
 	{
 		get { lock (_lock) return _reason; }
 	}
-	
+
 	public int Attempt
 	{
 		get { lock (_lock) return _attempt; }
@@ -62,14 +62,14 @@ sealed class ViewerState
 
 	public string? Fingerprint
 	{
-		get{ lock (_lock) return _fingerprint; }
+		get { lock (_lock) return _fingerprint; }
 	}
-	
+
 	public IReadOnlyList<MonitorInfo> Monitors
 	{
 		get { lock (_lock) return _monitors; }
 	}
-	
+
 	public int SelectedMonitor
 	{
 		get { lock (_lock) return _selectedMonitor; }
@@ -156,7 +156,7 @@ sealed class ViewerState
 			_connection = null;
 		}
 	}
-	
+
 	public void SetStreaming(
 		IReadOnlyList<MonitorInfo> monitors,
 		int selectedMonitor,
@@ -176,7 +176,7 @@ sealed class ViewerState
 			_connection = connection;
 		}
 	}
-	
+
 	public void SetReconnecting(string reason, int attempt)
 	{
 		lock (_lock)
@@ -189,7 +189,7 @@ sealed class ViewerState
 			_connection = null;
 		}
 	}
-	
+
 	public void SetEnded(string reason)
 	{
 		lock (_lock)
@@ -201,12 +201,12 @@ sealed class ViewerState
 			_connection = null;
 		}
 	}
-	
+
 	public bool TryGetStreaming(out ViewerStreamingSnapshot snapshot)
 	{
 		lock (_lock)
 		{
-			if(_state == ViewerSessionState.Streaming &&
+			if (_state == ViewerSessionState.Streaming &&
 				_hub != null &&
 				_connection != null &&
 				!_connection.IsDisposed)
@@ -215,11 +215,11 @@ sealed class ViewerState
 				return true;
 			}
 		}
-		
+
 		snapshot = null!;
 		return false;
 	}
-	
+
 	public bool SelectMonitor(int index)
 	{
 		lock (_lock)
@@ -227,7 +227,7 @@ sealed class ViewerState
 			MonitorInfo? monitor = _monitors.FirstOrDefault(m => m.Index == index);
 			if (monitor == null)
 				return false;
-			
+
 			_selectedMonitor = index;
 			_selectedDeviceName = monitor.DeviceName;
 			return true;

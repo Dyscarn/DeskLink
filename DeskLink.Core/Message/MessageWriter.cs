@@ -45,9 +45,9 @@ public static class MessageWriter
 	public static Task WriteFrameAsync(SslStream stream, CapturedFrame frame, ReadOnlySpan<byte> encoded, bool cursorVisible, CancellationToken ct)
 	{
 		int payloadLength = ProtocolConstants.FRAME_PREFIX_SIZE + encoded.Length;
-		if((uint)payloadLength > ProtocolConstants.MAX_PAYLOAD_SIZE)
+		if ((uint)payloadLength > ProtocolConstants.MAX_PAYLOAD_SIZE)
 			throw new InvalidOperationException("Payload is too large.");
-		
+
 		int totalLength = ProtocolConstants.HEADER_SIZE + payloadLength;
 		byte[] buffer = ArrayPool<byte>.Shared.Rent(totalLength);
 
@@ -55,7 +55,7 @@ public static class MessageWriter
 		{
 			Span<byte> span = buffer.AsSpan(0, totalLength);
 			WriteHeader(span[..ProtocolConstants.HEADER_SIZE], MessageType.ScreenFrame, (uint)payloadLength);
-			
+
 			Span<byte> payload = span[ProtocolConstants.HEADER_SIZE..];
 			payload[0] = (byte)FrameCodec.Jpeg;
 			payload[1] = (byte)(cursorVisible ? 1 : 0);
@@ -64,7 +64,7 @@ public static class MessageWriter
 			BinaryPrimitives.WriteUInt32BigEndian(payload[8..12], (uint)frame.Height);
 			BinaryPrimitives.WriteUInt32BigEndian(payload[12..16], (uint)encoded.Length);
 			encoded.CopyTo(payload[ProtocolConstants.FRAME_PREFIX_SIZE..]);
-			
+
 			return WriteAndReturnAsync(stream, buffer, totalLength, ct);
 		}
 		catch
@@ -73,7 +73,7 @@ public static class MessageWriter
 			throw;
 		}
 	}
-	
+
 	private static async Task WriteAndReturnAsync(
 		SslStream stream,
 		byte[] buffer,
