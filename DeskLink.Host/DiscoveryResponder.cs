@@ -19,17 +19,17 @@ internal sealed class DiscoveryResponder : IDisposable
 
 	private DiscoveryResponder(
 		UdpClient udp,
-		CancellationToken appCt,
 		string hostName,
 		int tcpPort,
-		IPAddress? advertisedAddress)
+		IPAddress? advertisedAddress,
+		CancellationToken appCt)
 	{
 		_udp = udp;
 		_cts = CancellationTokenSource.CreateLinkedTokenSource(appCt);
 		_hostName = hostName;
 		_tcpPort = tcpPort;
 		_advertisedAddress = advertisedAddress;
-		_task = Task.Run(() => RunAsync(_cts.Token));
+		_task = Task.Run(() => RunAsync(_cts.Token), _cts.Token);
 	}
 
 	public static DiscoveryResponder? TryStart(IPAddress listenAddress, CancellationToken appCt)
@@ -42,10 +42,10 @@ internal sealed class DiscoveryResponder : IDisposable
 
 			DiscoveryResponder responder = new(
 				udp,
-				appCt,
 				Environment.MachineName,
 				ProtocolConstants.NET_PORT,
-				advertisedAddress
+				advertisedAddress,
+				appCt
 			);
 
 			Log.Info("discovery", $"LAN discovery listening on UDP {DiscoveryProtocol.DISCOVERY_PORT}.");

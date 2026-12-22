@@ -49,7 +49,7 @@ app.MapGet("/api/discovery", (HttpContext context) =>
 
 	return Results.Json(new
 	{
-		hosts = discovery?.Snapshot() ?? Array.Empty<DiscoveredHost>(),
+		hosts = discovery?.Snapshot() ?? [],
 	}, jsonOptions);
 });
 

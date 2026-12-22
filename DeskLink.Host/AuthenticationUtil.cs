@@ -32,7 +32,7 @@ class AuthenticationUtil
 	private static int Rank(LanCandidate c) => c.IsPrivate ? 0 : c.IsLinkLocal ? 1 : 2;
 	public static List<LanCandidate> GetLanCandidates()
 	{
-		List<LanCandidate> candidates = new();
+		List<LanCandidate> candidates = [];
 
 		foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
 		{

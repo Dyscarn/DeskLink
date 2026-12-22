@@ -35,9 +35,9 @@ internal sealed class Win32InputInjector : IInputInjector
 	private const int SM_CYVIRTUALSCREEN = 79;
 	private const int NORMALIZED_COORD_MAX = 65535;
 
-	private readonly object _lock = new();
-	private readonly HashSet<int> _keysDown = new();
-	private readonly HashSet<MouseButton> _buttonsDown = new();
+	private readonly Lock _lock = new();
+	private readonly HashSet<int> _keysDown = [];
+	private readonly HashSet<MouseButton> _buttonsDown = [];
 
 	public void Key(int virtualKey, bool down)
 	{

@@ -28,10 +28,10 @@ sealed record ViewerStreamingSnapshot(
 
 sealed class ViewerState
 {
-	private readonly object _lock = new();
+	private readonly Lock _lock = new();
 	private ViewerSessionState _state = ViewerSessionState.Idle;
 	private string? _host;
-	private IReadOnlyList<MonitorInfo> _monitors = Array.Empty<MonitorInfo>();
+	private IReadOnlyList<MonitorInfo> _monitors = [];
 	private int _selectedMonitor = -1;
 	private string? _selectedDeviceName;
 	private string? _reason;
@@ -95,7 +95,7 @@ sealed class ViewerState
 		{
 			_state = ViewerSessionState.Idle;
 			_host = null;
-			_monitors = Array.Empty<MonitorInfo>();
+			_monitors = [];
 			_selectedMonitor = -1;
 			_selectedDeviceName = null;
 			_reason = null;
@@ -118,7 +118,7 @@ sealed class ViewerState
 
 			_host = host;
 			_state = ViewerSessionState.Connecting;
-			_monitors = Array.Empty<MonitorInfo>();
+			_monitors = [];
 			_reason = null;
 			_attempt = 0;
 			_fingerprint = null;
@@ -136,7 +136,7 @@ sealed class ViewerState
 			_fingerprint = fingerprint;
 			_reason = null;
 			_attempt = 0;
-			_monitors = Array.Empty<MonitorInfo>();
+			_monitors = [];
 			_hub = null;
 			_connection = null;
 		}
@@ -151,7 +151,7 @@ sealed class ViewerState
 			_reason = reason;
 			_fingerprint = null;
 			_attempt = 0;
-			_monitors = Array.Empty<MonitorInfo>();
+			_monitors = [];
 			_hub = null;
 			_connection = null;
 		}

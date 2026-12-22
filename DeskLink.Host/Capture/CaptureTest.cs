@@ -22,7 +22,7 @@ internal static class CaptureTest
 			if (frame is null) { Console.WriteLine($"monitor {i}: no frame"); continue; }
 
 			string path = $"capture-{i}.bmp";
-			FrameDumper.WriteBitmap(path, frame!);
+			FrameDumper.WriteBitmap(path, frame);
 			Console.WriteLine($"monitor{i}: wrote{path}");
 		}
 	}

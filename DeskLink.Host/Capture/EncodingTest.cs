@@ -1,13 +1,12 @@
 using System.Diagnostics;
 using DeskLink.Core.Capture;
 using SkiaSharp;
-using Vortice.DXGI;
 
 namespace DeskLink.Host.Capture;
 
 internal static class EncodingTest
 {
-	private static readonly int[] Qualities = { 70, 85, 92 };
+	private static readonly int[] Qualities = [ 70, 85, 92 ];
 
 	// quick benchmark: how big and how slow is jpeg at a few quality levels
 	public static void Run()

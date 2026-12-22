@@ -45,7 +45,8 @@ internal static class ViewerSession
 					EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
 
 					CertificateRevocationCheckMode = X509RevocationMode.NoCheck
-				}
+				},
+				ct
 			);
 
 			Log.Info("session", "TLS established.\n");
@@ -64,7 +65,7 @@ internal static class ViewerSession
 		certHash.CopyTo(payload, 0);
 		challenge.CopyTo(payload, 32);
 
-		await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, payload);
+		await MessageWriter.WriteAsync(stream, MessageType.AuthChallenge, payload, ct);
 		Log.Info("session", "Auth challenge sent.");
 
 		byte[] expectedResponse = AuthenticationUtil.ComputePinProof(pin, challenge, certHash);
@@ -73,7 +74,7 @@ internal static class ViewerSession
 		// only 5 tries, with a delay, so brute forcing the pin isn't free
 		for (int attempt = 1; attempt <= 5; attempt++)
 		{
-			Message response = await MessageReader.ReadAsync(stream);
+			Message response = await MessageReader.ReadAsync(stream, ct);
 			if (response.Header.Type != MessageType.AuthResponse)
 			{
 				status.SetError($"Unexpected message. Expected {MessageType.AuthResponse}.");
@@ -98,10 +99,11 @@ internal static class ViewerSession
 			await MessageWriter.WriteAsync(
 				stream,
 				MessageType.AuthFailure,
-				Encoding.UTF8.GetBytes("Invalid PIN.")
+				Encoding.UTF8.GetBytes("Invalid PIN."),
+				ct
 			);
 
-			await Task.Delay(500);
+			await Task.Delay(500, ct);
 		}
 
 		CryptographicOperations.ZeroMemory(expectedResponse);
@@ -118,7 +120,7 @@ internal static class ViewerSession
 
 		using DxgiScreenCapture capture = new();
 		using JpegFrameEncoder encoder = new(HostOptions.Quality);
-		IInputInjector injector = new Win32InputInjector();
+		Win32InputInjector injector = new();
 
 		try
 		{
@@ -193,7 +195,7 @@ internal static class ViewerSession
 	private static async Task ReadControlAsync(
 		SslStream stream,
 		IReadOnlyList<MonitorInfo> monitors,
-		IInputInjector injector,
+		Win32InputInjector injector,
 		CursorSuppressionState cursorState,
 		HostStatus status,
 		Action<int> selectMonitor,

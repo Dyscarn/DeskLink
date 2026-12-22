@@ -9,15 +9,9 @@ using DeskLink.Core.Net;
 
 namespace DeskLink.Viewer;
 
-sealed class AuthFailedException : Exception
-{
-	public AuthFailedException(string message) : base(message) { }
-}
+sealed class AuthFailedException(string message) : Exception(message) {  }
 
-sealed class ViewerFatalException : Exception
-{
-	public ViewerFatalException(string message) : base(message) { }
-}
+sealed class ViewerFatalException(string message) : Exception(message) {  }
 
 sealed class HostConnection : IAsyncDisposable
 {
@@ -279,20 +273,20 @@ sealed class HostConnection : IAsyncDisposable
 	}
 
 	public Task<bool> TrySendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct)
-		=> SendCoreAsync(type, payload, ct, linkSessionToken: true);
+		=> SendCoreAsync(type, payload, true, ct);
 
 	// teardown sends must work even after Ctrl+C cancelled the session token
 	public Task<bool> TrySendDisconnectAsync()
-		=> SendCoreAsync(MessageType.Disconnect, ReadOnlyMemory<byte>.Empty, CancellationToken.None, linkSessionToken: false);
+		=> SendCoreAsync(MessageType.Disconnect, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
 
 	public Task<bool> TrySendReleaseInputsAsync()
-		=> SendCoreAsync(MessageType.ReleaseInputs, ReadOnlyMemory<byte>.Empty, CancellationToken.None, linkSessionToken: false);
+		=> SendCoreAsync(MessageType.ReleaseInputs, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
 
 	private async Task<bool> SendCoreAsync(
 		MessageType type,
 		ReadOnlyMemory<byte> payload,
-		CancellationToken ct,
-		bool linkSessionToken)
+		bool linkSessionToken,
+		CancellationToken ct)
 	{
 		if (IsDisposed)
 			return false;

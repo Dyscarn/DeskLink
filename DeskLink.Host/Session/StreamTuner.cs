@@ -9,7 +9,7 @@ internal readonly record struct StreamSample(
 	int MaxQuality,
 	int BitrateKbps);
 
-internal sealed class StreamTuner
+internal sealed class StreamTuner(int quality, double targetFps)
 {
 	// Keep encode+write work at most this fraction of the frame interval so pacing has headroom.
 	private const double TARGET_LOAD = 0.85;
@@ -17,17 +17,11 @@ internal sealed class StreamTuner
 	private const int QUALITY_STEP_UP = 2;
 	private const double BITRATE_UNDER_RATIO = 0.75;
 
-	public StreamTuner(int quality, double targetFps)
-	{
-		Quality = quality;
-		TargetFps = targetFps;
-	}
-
 	/// <summary>JPEG quality to encode with. Only a bitrate cap lowers this below --quality.</summary>
-	public int Quality { get; private set; }
+	public int Quality { get; private set; } = quality;
 
 	/// <summary>FPS ceiling the measured work can sustain, clamped to [MinFps, MaxFps].</summary>
-	public double TargetFps { get; private set; }
+	public double TargetFps { get; private set; } = targetFps;
 
 	public void Update(in StreamSample sample)
 	{

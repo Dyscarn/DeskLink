@@ -1,16 +1,11 @@
 namespace DeskLink.Viewer;
 
-internal sealed class ViewerPrompter
+internal sealed class ViewerPrompter(ViewerState state)
 {
-	private readonly object _lock = new();
-	private readonly ViewerState _state;
+	private readonly Lock _lock = new();
+	private readonly ViewerState _state = state;
 	private TaskCompletionSource<bool>? _fingerprintTcs;
 	private TaskCompletionSource<string?>? _pinCts;
-
-	public ViewerPrompter(ViewerState state)
-	{
-		_state = state;
-	}
 
 	public async Task<bool> ConfirmFingerprintAsync(string host, string fingerprint, CancellationToken ct)
 	{

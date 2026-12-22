@@ -39,13 +39,13 @@ internal sealed record HostStreamStats(
 
 internal sealed class HostStatus
 {
-	private readonly object _lock = new();
+	private readonly Lock _lock = new();
 
 	private HostSessionState _state = HostSessionState.Starting;
 	private string _pin = "";
 	private string _fingerprint = "";
 	private string _listenAddress = "";
-	private IReadOnlyList<string> _reachableAddresses = Array.Empty<string>();
+	private IReadOnlyList<string> _reachableAddresses = [];
 	private string? _viewerAddress;
 	private int _monitorCount;
 	private int _selectedMonitor = -1;

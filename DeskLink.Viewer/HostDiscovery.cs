@@ -22,7 +22,7 @@ internal sealed class HostDiscovery : IDisposable
 	private readonly CancellationTokenSource _cts;
 	private readonly Task _queryTask;
 	private readonly Task _receiveTask;
-	private readonly object _lock = new();
+	private readonly Lock _lock = new();
 	private readonly Dictionary<string, DiscoveredHost> _hosts = new(StringComparer.OrdinalIgnoreCase);
 	private int _disposed;
 
@@ -30,8 +30,8 @@ internal sealed class HostDiscovery : IDisposable
 	{
 		_udp = udp;
 		_cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		_queryTask = Task.Run(() => QueryLoopAsync(_cts.Token));
-		_receiveTask = Task.Run(() => ReceiveLoopAsync(_cts.Token));
+		_queryTask = Task.Run(() => QueryLoopAsync(_cts.Token), ct);
+		_receiveTask = Task.Run(() => ReceiveLoopAsync(_cts.Token), ct);
 	}
 
 	private async Task QueryLoopAsync(CancellationToken ct)
@@ -213,7 +213,7 @@ internal sealed class HostDiscovery : IDisposable
 
 		try
 		{
-			Task.WaitAll(new[] { _queryTask, _receiveTask }, TimeSpan.FromSeconds(1));
+			Task.WaitAll([ _queryTask, _receiveTask ], TimeSpan.FromSeconds(1));
 		}
 		catch (AggregateException)
 		{

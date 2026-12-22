@@ -10,27 +10,40 @@ internal static partial class NativeMethods
 	// -4 is the magic value for per-monitor v2 dpi awareness. don't ask
 	private static readonly IntPtr PerMonitorAwareV2 = new(-4);
 
-	[DllImport("user32.dll", SetLastError = true)]
+	[LibraryImport("user32.dll", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+	private static partial bool SetProcessDpiAwarenessContext(IntPtr value);
 
-	[DllImport("winmm.dll")]
-	private static extern uint timeBeginPeriod(uint uPeriod);
+	[LibraryImport("winmm.dll")]
+	private static partial uint timeBeginPeriod(uint uPeriod);
 
-	[DllImport("winmm.dll")]
-	private static extern uint timeEndPeriod(uint uPeriod);
+	[LibraryImport("winmm.dll")]
+	private static partial uint timeEndPeriod(uint uPeriod);
 
-	[DllImport("user32.dll", SetLastError = true, EntryPoint = "SendInput")]
-	private static extern uint SendInputNative(uint nInputs, ref INPUT pinputs, int cbSize);
+	[LibraryImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+	private static partial uint SendInputNative(uint nInputs, ref INPUT pinputs, int cbSize);
 
-	[DllImport("user32.dll", EntryPoint = "GetSystemMetrics")]
-	private static extern int GetSystemMetricsNative(int nIndex);
+	[LibraryImport("user32.dll", EntryPoint = "GetSystemMetrics")]
+	private static partial int GetSystemMetricsNative(int nIndex);
 
-	[DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
-	private static extern uint MapVirtualKeyNative(uint uCode, uint uMapType);
+	[LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
+	private static partial uint MapVirtualKeyNative(uint uCode, uint uMapType);
 
-	public static void BeginHighResolutionTimers() => timeBeginPeriod(1);
-	public static void EndHighResolutionTimers() => timeBeginPeriod(1);
+	public static void BeginHighResolutionTimers()
+	{
+		uint result = timeBeginPeriod(1);
+
+		if (result != 0)
+			Console.WriteLine($"[warn] Could not enable high-resolution timers (MMRESULT {result})");
+	}
+	
+	public static void EndHighResolutionTimers()
+	{
+		uint result = timeEndPeriod(1);
+
+		if (result != 0)
+			Console.WriteLine($"[warn] Could not disable high-resolution timers (MMRESULT {result})");
+	}
 
 	public static uint SendInput(INPUT input) => SendInputNative(1, ref input, Marshal.SizeOf<INPUT>());
 

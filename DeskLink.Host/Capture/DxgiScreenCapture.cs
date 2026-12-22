@@ -22,14 +22,14 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 
 	// try the newest feature level first and fall back, because some gpus are stuck in the past
 	private static readonly FeatureLevel[] FeatureLevels =
-	{
+	[
 		FeatureLevel.Level_11_1, FeatureLevel.Level_11_0,
 		FeatureLevel.Level_10_1, FeatureLevel.Level_10_0,
 		FeatureLevel.Level_9_3, FeatureLevel.Level_9_2, FeatureLevel.Level_9_1,
-	};
+	];
 
 	private readonly IDXGIFactory1? _factory;
-	private readonly List<OutputSlot> _slots = new();
+	private readonly List<OutputSlot> _slots = [];
 
 	/// <summary>
 	/// Holds the capture state for a single monitor: its D3D11 device, duplication object and staging texture.
@@ -79,15 +79,13 @@ internal sealed class DxgiScreenCapture : IScreenCapture
 		int i = 0;
 		for (uint a = 0; ; a++)
 		{
-			IDXGIAdapter1 adapter;
-			_factory.EnumAdapters1(a, out adapter);
+			_factory.EnumAdapters1(a, out IDXGIAdapter1 adapter);
 			if (adapter is null) break;
 
 			bool used = false;
 			for (uint o = 0; ; o++)
 			{
-				IDXGIOutput output;
-				adapter.EnumOutputs(o, out output);
+				adapter.EnumOutputs(o, out IDXGIOutput output);
 				if (output is null) break;
 
 				OutputDescription desc = output.Description;

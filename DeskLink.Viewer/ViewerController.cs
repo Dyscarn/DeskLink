@@ -2,23 +2,16 @@ using System.Net;
 
 namespace DeskLink.Viewer;
 
-internal sealed class ViewerController : IAsyncDisposable
+internal sealed class ViewerController(ViewerState state, ViewerPrompter prompter, CancellationToken appToken) : IAsyncDisposable
 {
-	private readonly ViewerState _state;
-	private readonly ViewerPrompter _prompter;
-	private readonly CancellationToken _appToken;
+	private readonly ViewerState _state = state;
+	private readonly ViewerPrompter _prompter = prompter;
+	private readonly CancellationToken _appToken = appToken;
 	private readonly SemaphoreSlim _gate = new(1, 1);
 
 	private CancellationTokenSource? _sessionCts;
 	private Task? _sessionTask;
 	private bool _disposed;
-
-	public ViewerController(ViewerState state, ViewerPrompter prompter, CancellationToken appToken)
-	{
-		_state = state;
-		_prompter = prompter;
-		_appToken = appToken;
-	}
 
 	public static bool IsValidHost(string host)
 	{

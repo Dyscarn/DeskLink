@@ -62,7 +62,7 @@ Console.WriteLine();
 
 Console.WriteLine($"Listening on {listener.LocalEndpoint}");
 
-List<string> reachableAddresses = new();
+List<string> reachableAddresses = [];
 if (lanAddress.Equals(IPAddress.Any))
 {
 	Console.WriteLine("Reachable on:");
