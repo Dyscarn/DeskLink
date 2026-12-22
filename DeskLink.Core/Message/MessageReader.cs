@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace DeskLink.Core;
+namespace DeskLink.Core.Message;
 
 public static class MessageReader
 {

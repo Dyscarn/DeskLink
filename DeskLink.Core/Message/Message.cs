@@ -1,4 +1,4 @@
-namespace DeskLink.Core;
+namespace DeskLink.Core.Message;
 
 /// <summary>
 /// A single protocol message, consisting of a header and a payload.

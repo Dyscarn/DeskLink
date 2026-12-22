@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net.Security;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Message;
 
 namespace DeskLink.Viewer;
 

@@ -10,6 +10,7 @@ using DeskLink.Core;
 using DeskLink.Core.Capture;
 using DeskLink.Core.Input;
 using DeskLink.Core.Net;
+using DeskLink.Core.Message;
 using DeskLink.Host.Capture;
 using DeskLink.Host.Input;
 using SkiaSharp;

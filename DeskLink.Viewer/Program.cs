@@ -6,6 +6,7 @@ using System.Text.Json;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
 using DeskLink.Core.Input;
+using DeskLink.Core.Message;
 using DeskLink.Viewer;
 
 ViewerOptions.Init(args);

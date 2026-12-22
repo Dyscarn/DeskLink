@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 using System.Net.Security;
 using DeskLink.Core.Capture;
 
-namespace DeskLink.Core;
+namespace DeskLink.Core.Message;
 
 public static class MessageWriter
 {

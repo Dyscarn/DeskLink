@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using DeskLink.Core;
+using DeskLink.Core.Message;
 using DeskLink.Core.Net;
 
 namespace DeskLink.Host;

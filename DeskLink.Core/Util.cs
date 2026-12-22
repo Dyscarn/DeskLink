@@ -5,7 +5,6 @@ namespace DeskLink.Core;
 
 public class Util
 {
-	private static object _LogLock = new();
 	/// <summary>
 	/// Prints a line to the console ONLY if the program has been executed with <c>--verbose</c>.
 	/// <br/>

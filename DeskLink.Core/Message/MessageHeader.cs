@@ -1,4 +1,4 @@
-namespace DeskLink.Core;
+namespace DeskLink.Core.Message;
 
 /// <summary>
 /// The parsed form of the fixed-size header that precedes every protocol message.

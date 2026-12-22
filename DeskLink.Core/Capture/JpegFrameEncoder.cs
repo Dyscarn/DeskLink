@@ -6,17 +6,15 @@ namespace DeskLink.Core.Capture;
 /// <summary>
 /// Encodes captured frames as JPEG. JPEG is a lossy, over-engineered pain in the ass, but it keeps the stream small enough to send.
 /// </summary>
-public sealed class JpegFrameEncoder : IFrameEncoder
+public sealed class JpegFrameEncoder(int quality = 85) : IFrameEncoder
 {
-	private int _quality;
+	private int _quality = Math.Clamp(quality, 20, 95);
 	public int Quality
 	{
 		get => _quality;
 		set => _quality = Math.Clamp(value, 20, 95);
 	}
 	private SKBitmap? _bitmap;
-
-	public JpegFrameEncoder(int quality = 85) => _quality = Math.Clamp(quality, 20, 95);
 
 	public SKData Encode(CapturedFrame f)
 	{

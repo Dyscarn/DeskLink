@@ -4,6 +4,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using DeskLink.Core;
+using DeskLink.Core.Message;
 using DeskLink.Host;
 using DeskLink.Host.Capture;
 using DeskLink.Host.Interop;

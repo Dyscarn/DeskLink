@@ -43,9 +43,7 @@ public static class InputCodec
 		if (button > MAX_BUTTON)
 			throw new ArgumentOutOfRangeException(nameof(button));
 
-		byte[] payload = new byte[MOUSE_BUTTON_SIZE];
-		payload[0] = button;
-		payload[1] = down ? (byte)1 : (byte)0;
+		byte[] payload = [ button, down ? (byte)1 : (byte)0 ];
 		return payload;
 	}
 

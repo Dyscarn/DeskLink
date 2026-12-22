@@ -10,7 +10,7 @@ public enum LogLevel
 
 public static class Log
 {
-	private static readonly object _lock = new();
+	private static readonly Lock _lock = new();
 
 	public static LogLevel Minimum { get; set; } = LogLevel.Info;
 	public static string? FilePath { get; set; }

@@ -1,4 +1,4 @@
-namespace DeskLink.Core;
+namespace DeskLink.Core.Message;
 
 public enum MessageType : byte
 {

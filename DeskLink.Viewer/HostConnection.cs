@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Message;
 using DeskLink.Core.Net;
 
 namespace DeskLink.Viewer;

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
 using DeskLink.Core;
+using DeskLink.Core.Message;
 
 namespace DeskLink.Viewer;
 
