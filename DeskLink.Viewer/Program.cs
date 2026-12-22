@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Clipboard;
 using DeskLink.Core.Input;
 using DeskLink.Core.Message;
 using DeskLink.Viewer;
@@ -131,6 +132,7 @@ app.Map("/ws", async context =>
 	using WebSocket ws = await context.WebSockets.AcceptWebSocketAsync();
 	using CancellationTokenSource wsCts =
 		CancellationTokenSource.CreateLinkedTokenSource(cts.Token, context.RequestAborted);
+	using SemaphoreSlim wsSendLock = new(1, 1);
 
 	ViewerStreamingSnapshot? snapshot = null;
 
@@ -147,8 +149,8 @@ app.Map("/ws", async context =>
 			using CancellationTokenSource sessionCts =
 				CancellationTokenSource.CreateLinkedTokenSource(wsCts.Token, streaming.Connection.SessionToken);
 
-			Task sendTask = SendFramesAsync(ws, streaming.Hub, sessionCts.Token);
-			Task receiveTask = ReceiveControlAsync(ws, state, streaming, sessionCts.Token);
+			Task sendTask = SendFramesAsync(ws, streaming.Hub, wsSendLock, sessionCts.Token);
+			Task receiveTask = ReceiveControlAsync(ws, state, streaming, wsSendLock, sessionCts.Token);
 
 			await Task.WhenAny(sendTask, receiveTask);
 			wsCts.Cancel();
@@ -238,109 +240,159 @@ static async Task<JsonElement?> ReadJsonBodyAsync(HttpContext context)
 	}
 }
 
-static async Task SendFramesAsync(WebSocket ws, FrameHub hub, CancellationToken ct)
+static async Task SendFramesAsync(
+	WebSocket ws,
+	FrameHub hub,
+	SemaphoreSlim sendLock,
+	CancellationToken ct)
 {
 	await foreach (byte[] jpeg in hub.Reader.ReadAllAsync(ct))
-		await ws.SendAsync(jpeg, WebSocketMessageType.Binary, true, ct);
+	{
+		await sendLock.WaitAsync(ct);
+
+		try
+		{
+			await ws.SendAsync(jpeg, WebSocketMessageType.Binary, true, ct);
+		}
+		finally
+		{
+			sendLock.Release();
+		}
+
+	}
 }
 
+const int MAX_CONTROL_MESSAGE_BYTES = 512 * 1024;
 static async Task ReceiveControlAsync(
 	WebSocket ws,
 	ViewerState state,
 	ViewerStreamingSnapshot snapshot,
+	SemaphoreSlim sendLock,
 	CancellationToken ct)
 {
 	byte[] buffer = new byte[1024];
 	using MemoryStream messageBuffer = new();
+	using CancellationTokenSource clipboardCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+	Task? clipboardTask = null;
 	bool discarding = false;
-
-	while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+	try
 	{
-		WebSocketReceiveResult result = await ws.ReceiveAsync(
-			new ArraySegment<byte>(buffer),
-			ct
-		);
-
-		if (result.MessageType == WebSocketMessageType.Close)
+		while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
 		{
-			await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
-			return;
-		}
+			WebSocketReceiveResult result = await ws.ReceiveAsync(
+				new ArraySegment<byte>(buffer),
+				ct
+			);
 
-		if (result.MessageType != WebSocketMessageType.Text)
-		{
-			messageBuffer.SetLength(0);
-			discarding = false;
-			continue;
-		}
+			if (result.MessageType == WebSocketMessageType.Close)
+			{
+				await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, ct);
+				return;
+			}
 
-		if (discarding)
-		{
-			if (result.EndOfMessage)
+			if (result.MessageType != WebSocketMessageType.Text)
+			{
+				messageBuffer.SetLength(0);
 				discarding = false;
-			continue;
-		}
+				continue;
+			}
 
-		if (messageBuffer.Length + result.Count > 4096)
-		{
-			Console.WriteLine("[warn] Ignoring oversized WebSocket control message.");
-			messageBuffer.SetLength(0);
-			discarding = !result.EndOfMessage;
-			continue;
-		}
+			if (discarding)
+			{
+				if (result.EndOfMessage)
+					discarding = false;
+				continue;
+			}
 
-		messageBuffer.Write(buffer, 0, result.Count);
+			if (messageBuffer.Length + result.Count > MAX_CONTROL_MESSAGE_BYTES)
+			{
+				Console.WriteLine("[warn] Ignoring oversized WebSocket control message.");
+				messageBuffer.SetLength(0);
+				discarding = !result.EndOfMessage;
+				continue;
+			}
 
-		if (!result.EndOfMessage)
-			continue;
+			messageBuffer.Write(buffer, 0, result.Count);
 
-		string text = Encoding.UTF8.GetString(messageBuffer.ToArray());
-		messageBuffer.SetLength(0);
-
-		JsonDocument document;
-		try
-		{
-			document = JsonDocument.Parse(text);
-		}
-		catch (JsonException)
-		{
-			Console.WriteLine($"[warn] Invalid WebSocket control message: {text}");
-			continue;
-		}
-
-		using (document)
-		{
-			JsonElement root = document.RootElement;
-
-			if (root.ValueKind != JsonValueKind.Object ||
-				!root.TryGetProperty("type", out JsonElement typeElement) ||
-				typeElement.ValueKind != JsonValueKind.String)
+			if (!result.EndOfMessage)
 				continue;
 
-			switch (typeElement.GetString())
+			string text = Encoding.UTF8.GetString(messageBuffer.ToArray());
+			messageBuffer.SetLength(0);
+
+			JsonDocument document;
+			try
 			{
-				case "select":
-					await HandleSelectAsync(root, state, snapshot, ct);
-					break;
-				case "move":
-					await HandleMoveAsync(root, state, snapshot, ct);
-					break;
-				case "button":
-					await HandleButtonAsync(root, snapshot, ct);
-					break;
-				case "wheel":
-					await HandleWheelAsync(root, snapshot, ct);
-					break;
-				case "key":
-					await HandleKeyAsync(root, snapshot, ct);
-					break;
-				case "text":
-					await HandleTextAsync(root, snapshot, ct);
-					break;
-				case "cursor":
-					await HandleCursorAsync(root, snapshot, ct);
-					break;
+				document = JsonDocument.Parse(text);
 			}
+			catch (JsonException)
+			{
+				Console.WriteLine($"[warn] Invalid WebSocket control message: {text}");
+				continue;
+			}
+
+			using (document)
+			{
+				JsonElement root = document.RootElement;
+
+				if (root.ValueKind != JsonValueKind.Object ||
+					!root.TryGetProperty("type", out JsonElement typeElement) ||
+					typeElement.ValueKind != JsonValueKind.String)
+					continue;
+
+				switch (typeElement.GetString())
+				{
+					case "select":
+						await HandleSelectAsync(root, state, snapshot, ct);
+						break;
+					case "move":
+						await HandleMoveAsync(root, state, snapshot, ct);
+						break;
+					case "button":
+						await HandleButtonAsync(root, snapshot, ct);
+						break;
+					case "wheel":
+						await HandleWheelAsync(root, snapshot, ct);
+						break;
+					case "key":
+						await HandleKeyAsync(root, snapshot, ct);
+						break;
+					case "text":
+						await HandleTextAsync(root, snapshot, ct);
+						break;
+					case "cursor":
+						await HandleCursorAsync(root, snapshot, ct);
+						break;
+					case "clipboard-copy":
+						if (clipboardTask == null || clipboardTask.IsCompleted)
+							clipboardTask = HandleClipboardCopyAsync(
+								ws,
+								snapshot,
+								sendLock,
+								clipboardCts.Token
+							);
+						break;
+					case "clipboard-paste":
+						await HandleClipboardPasteAsync(root, snapshot, ct);
+						break;
+				}
+			}
+		}
+	}
+	finally
+	{
+		clipboardCts.Cancel();
+
+		if (clipboardTask != null)
+		{
+			try
+			{
+				await clipboardTask;
+			}
+			catch (OperationCanceledException) { }
+			catch (WebSocketException) { }
+			catch (IOException) { }
+			catch (ObjectDisposedException) { }
 		}
 	}
 }
@@ -450,6 +502,80 @@ static async Task HandleTextAsync(
 	await snapshot.Connection.TrySendAsync(MessageType.TextInput, payload, ct);
 }
 
+static async Task HandleClipboardCopyAsync(
+	WebSocket ws,
+	ViewerStreamingSnapshot snapshot,
+	SemaphoreSlim sendLock,
+	CancellationToken ct)
+{
+	ClipboardTextResult result;
+
+	try
+	{
+		result = await snapshot.Connection.RequestClipboardCopyAsync(ct);
+	}
+	catch (OperationCanceledException)
+	{
+		return;
+	}
+	catch (Exception ex)
+	{
+		Console.WriteLine($"[warn] Clipboard copy failed: {ex.Message}");
+		return;
+	}
+
+	if (ws.State != WebSocketState.Open || ct.IsCancellationRequested)
+		return;
+
+	byte[] message = JsonSerializer.SerializeToUtf8Bytes(new
+	{
+		type = "clipboard",
+		status = ClipboardCodec.ToWire(result.Status),
+		text = result.Text,
+	});
+
+	try
+	{
+		await sendLock.WaitAsync(ct);
+
+		try
+		{
+			await ws.SendAsync(message, WebSocketMessageType.Text, true, ct);
+		}
+		finally
+		{
+			sendLock.Release();
+		}
+	}
+	catch (Exception ex) when (
+		ex is OperationCanceledException or
+			WebSocketException or
+			IOException or
+			ObjectDisposedException or
+			InvalidOperationException)
+	{
+		// The browser connection is closing.
+	}
+}
+
+static async Task HandleClipboardPasteAsync(
+	JsonElement root,
+	ViewerStreamingSnapshot snapshot,
+	CancellationToken ct)
+{
+	if (!root.TryGetProperty("text", out JsonElement textElement) ||
+		textElement.ValueKind != JsonValueKind.String)
+		return;
+
+	string? text = textElement.GetString();
+	if (string.IsNullOrEmpty(text))
+		return;
+
+	bool sent = await snapshot.Connection.TrySendClipboardPasteAsync(text, ct);
+	if (!sent)
+		Util.WriteLineVerbose("[warn] Clipboard paste was not sent.");
+}
+
 static async Task HandleCursorAsync(
 	JsonElement root,
 	ViewerStreamingSnapshot snapshot,
@@ -458,7 +584,7 @@ static async Task HandleCursorAsync(
 	if (!TryReadBool(root, "suppressWhileMoving", out bool suppress))
 		return;
 
-	byte[] payload = new byte[] { suppress ? (byte)1 : (byte)0 };
+	byte[] payload = [suppress ? (byte)1 : (byte)0];
 	await snapshot.Connection.TrySendAsync(MessageType.CursorMode, payload, ct);
 }
 

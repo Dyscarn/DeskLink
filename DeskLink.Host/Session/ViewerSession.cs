@@ -14,12 +14,17 @@ using DeskLink.Core.Message;
 using DeskLink.Host.Capture;
 using DeskLink.Host.Input;
 using SkiaSharp;
+using DeskLink.Core.Clipboard;
+using DeskLink.Host.Clipboard;
 
 namespace DeskLink.Host.Session;
 
 internal static class ViewerSession
 {
 	private const int WRITE_TIMEOUT_MS = 5_000;
+	private const int CLIPBOARD_CHANGE_TIMEOUT_MS = 1_000;
+	private const int CLIPBOARD_READ_TIMEOUT_MS = 300;
+	private const int CLIPBOARD_POLL_MS = 15;
 
 	public static async Task RunAsync(
 		TcpListener listener,
@@ -148,10 +153,12 @@ internal static class ViewerSession
 			status.Authenticated(monitors.Count, selectedMonitor);
 
 			using CancellationTokenSource sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			using SemaphoreSlim writeLock = new(1, 1);
 			CursorSuppressionState cursorState = new();
 
 			Task controlTask = ReadControlAsync(
 				stream,
+				writeLock,
 				monitors,
 				injector,
 				cursorState,
@@ -164,6 +171,7 @@ internal static class ViewerSession
 			{
 				await SendFramesAsync(
 					stream,
+					writeLock,
 					capture,
 					encoder,
 					status,
@@ -176,7 +184,7 @@ internal static class ViewerSession
 			finally
 			{
 				if (ct.IsCancellationRequested)
-					await TrySendDisconnectAsync(stream);
+					await TrySendDisconnectAsync(stream, writeLock);
 
 				sessionCts.Cancel();
 
@@ -195,6 +203,7 @@ internal static class ViewerSession
 
 	private static async Task ReadControlAsync(
 		SslStream stream,
+		SemaphoreSlim writeLock,
 		IReadOnlyList<MonitorInfo> monitors,
 		Win32InputInjector injector,
 		CursorSuppressionState cursorState,
@@ -203,6 +212,7 @@ internal static class ViewerSession
 		CancellationTokenSource sessionCts)
 	{
 		CancellationToken ct = sessionCts.Token;
+		Task? clipboardCopyTask = null;
 
 		try
 		{
@@ -277,6 +287,25 @@ internal static class ViewerSession
 						string text = Encoding.UTF8.GetString(message.Payload);
 						injector.Text(text);
 						break;
+					case MessageType.ClipboardCopy:
+						if (message.Payload.Length != 0)
+							break;
+
+						if (clipboardCopyTask == null || clipboardCopyTask.IsCompleted)
+							clipboardCopyTask = HandleClipboardCopyAsync(stream, writeLock, injector, sessionCts);
+						break;
+					case MessageType.ClipboardPaste:
+						if (!ClipboardCodec.TryDecodeText(message.Payload, out string? clipboardText) || clipboardText is null)
+						{
+							Util.WriteLineVerbose("[warn] Invalid ClipboardPaste payload.");
+							break;
+						}
+
+						if (Win32Clipboard.TrySetText(clipboardText))
+							injector.Paste();
+						else
+							Util.WriteLineVerbose("[warn] Could not set Host clipboard for paste.");
+						break;
 					case MessageType.CursorMode:
 						if (message.Payload.Length != 1)
 							break;
@@ -309,6 +338,14 @@ internal static class ViewerSession
 		}
 		finally
 		{
+			if (clipboardCopyTask != null)
+			{
+				try
+				{
+					await clipboardCopyTask;
+				}
+				catch (OperationCanceledException) { }
+			}
 			injector.ReleaseAll();
 		}
 	}
@@ -322,18 +359,135 @@ internal static class ViewerSession
 		return null;
 	}
 
-	private static async Task TrySendDisconnectAsync(SslStream stream)
+	private static async Task HandleClipboardCopyAsync(
+		SslStream stream,
+		SemaphoreSlim writeLock,
+		Win32InputInjector injector,
+		CancellationTokenSource sessionCts)
+	{
+		CancellationToken ct = sessionCts.Token;
+		ClipboardStatus status;
+		string? text = null;
+
+		try
+		{
+			uint sequence = Win32Clipboard.GetSequenceNumber();
+			injector.Copy();
+
+			if (!await WaitForClipboardChangeAsync(sequence, ct))
+			{
+				status = ClipboardStatus.Unchanged;
+			}
+			else
+			{
+				var (Status, Text) = await WaitForClipboardTextAsync(ct);
+				status = Status;
+				text = Text;
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			return;
+		}
+		catch (Exception ex)
+		{
+			Util.WriteLineVerbose($"[warn] Clipboard copy failed: {ex.Message}");
+			status = ClipboardStatus.Unavailable;
+			text = null;
+		}
+
+		if (ct.IsCancellationRequested)
+			return;
+
+		byte[] payload = ClipboardCodec.SerializeText(status, text);
+		using CancellationTokenSource writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+		try
+		{
+			writeCts.CancelAfter(WRITE_TIMEOUT_MS);
+			await writeLock.WaitAsync(writeCts.Token);
+
+			try
+			{
+				await MessageWriter.WriteAsync(stream, MessageType.ClipboardText, payload, writeCts.Token);
+			}
+			finally
+			{
+				writeLock.Release();
+			}
+		}
+		catch (OperationCanceledException) when (ct.IsCancellationRequested)
+		{
+			return;
+		}
+		catch (OperationCanceledException)
+		{
+			Util.WriteLineVerbose("[warn] Timed out sending clipboard text to Viewer.");
+		}
+		catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+		{
+			Util.WriteLineVerbose($"[warn] Could not send clipboard text to Viewer: {ex.Message}");
+			sessionCts.Cancel();
+		}
+	}
+
+	private static async Task<bool> WaitForClipboardChangeAsync(uint previousSequence, CancellationToken ct)
+	{
+		long deadline = Environment.TickCount64 + CLIPBOARD_CHANGE_TIMEOUT_MS;
+
+		while (Environment.TickCount64 < deadline)
+		{
+			if (Win32Clipboard.GetSequenceNumber() != previousSequence)
+				return true;
+
+			await Task.Delay(CLIPBOARD_POLL_MS, ct);
+		}
+
+		return Win32Clipboard.GetSequenceNumber() != previousSequence;
+	}
+
+	private static async Task<(ClipboardStatus Status, string? Text)> WaitForClipboardTextAsync(CancellationToken ct)
+	{
+		long deadline = Environment.TickCount64 + CLIPBOARD_READ_TIMEOUT_MS;
+
+		ClipboardStatus status;
+		while (true)
+		{
+			status = Win32Clipboard.TryReadText(out string? text);
+
+			if (status is ClipboardStatus.Ok or ClipboardStatus.TooLarge)
+				return (status, text);
+
+			if (Environment.TickCount64 >= deadline)
+				break;
+
+			await Task.Delay(CLIPBOARD_POLL_MS, ct);
+		}
+
+		return (status, null);
+	}
+
+	private static async Task TrySendDisconnectAsync(SslStream stream, SemaphoreSlim writeLock)
 	{
 		using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(1));
 
 		try
 		{
-			await MessageWriter.WriteAsync(
-				stream,
-				MessageType.Disconnect,
-				ReadOnlyMemory<byte>.Empty,
-				timeoutCts.Token
-			);
+			await writeLock.WaitAsync(timeoutCts.Token);
+
+			try
+			{
+				await MessageWriter.WriteAsync(
+					stream,
+					MessageType.Disconnect,
+					ReadOnlyMemory<byte>.Empty,
+					timeoutCts.Token
+				);
+			}
+			finally
+			{
+				writeLock.Release();
+			}
 		}
 		catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
 		{
@@ -344,6 +498,7 @@ internal static class ViewerSession
 	const int CURSOR_SUPPRESS_MS = 400;
 	private static async Task SendFramesAsync(
 		SslStream stream,
+		SemaphoreSlim writeLock,
 		DxgiScreenCapture capture,
 		JpegFrameEncoder encoder,
 		HostStatus status,
@@ -413,7 +568,16 @@ internal static class ViewerSession
 				try
 				{
 					writeCts.CancelAfter(WRITE_TIMEOUT_MS);
-					await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
+					await writeLock.WaitAsync(writeCts.Token);
+
+					try
+					{
+						await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
+					}
+					finally
+					{
+						writeLock.Release();
+					}
 				}
 				catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 				{

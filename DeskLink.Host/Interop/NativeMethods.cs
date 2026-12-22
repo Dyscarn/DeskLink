@@ -29,6 +29,43 @@ internal static partial class NativeMethods
 	[LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
 	private static partial uint MapVirtualKeyNative(uint uCode, uint uMapType);
 
+	[LibraryImport("user32.dll", EntryPoint = "OpenClipboard", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool OpenClipboardNative(IntPtr hWndNewOwner);
+
+	[LibraryImport("user32.dll", EntryPoint = "CloseClipboard", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool CloseClipboardNative();
+
+	[LibraryImport("user32.dll", EntryPoint = "EmptyClipboard", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool EmptyClipboardNative();
+
+	[LibraryImport("user32.dll", EntryPoint = "GetClipboardData", SetLastError = true)]
+	private static partial IntPtr GetClipboardDataNative(uint uFormat);
+
+	[LibraryImport("user32.dll", EntryPoint = "SetClipboardData", SetLastError = true)]
+	private static partial IntPtr SetClipboardDataNative(uint uFormat, IntPtr hMem);
+
+	[LibraryImport("user32.dll", EntryPoint = "GetClipboardSequenceNumber")]
+	private static partial uint GetClipboardSequenceNumberNative();
+
+	[LibraryImport("kernel32.dll", EntryPoint = "GlobalAlloc", SetLastError = true)]
+	private static partial IntPtr GlobalAllocNative(uint uFlags, nuint dwBytes);
+
+	[LibraryImport("kernel32.dll", EntryPoint = "GlobalLock", SetLastError = true)]
+	private static partial IntPtr GlobalLockNative(IntPtr hMem);
+
+	[LibraryImport("kernel32.dll", EntryPoint = "GlobalUnlock", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool GlobalUnlockNative(IntPtr hMem);
+
+	[LibraryImport("kernel32.dll", EntryPoint = "GlobalSize", SetLastError = true)]
+	private static partial nuint GlobalSizeNative(IntPtr hMem);
+
+	[LibraryImport("kernel32.dll", EntryPoint = "GlobalFree", SetLastError = true)]
+	private static partial IntPtr GlobalFreeNative(IntPtr hMem);
+
 	public static void BeginHighResolutionTimers()
 	{
 		uint result = timeBeginPeriod(1);
@@ -51,6 +88,28 @@ internal static partial class NativeMethods
 
 	public static uint MapVirtualKey(uint code, uint mapType) => MapVirtualKeyNative(code, mapType);
 
+	public static bool OpenClipboard(IntPtr owner) => OpenClipboardNative(owner);
+
+	public static bool CloseClipboard() => CloseClipboardNative();
+
+	public static bool EmptyClipboard() => EmptyClipboardNative();
+
+	public static IntPtr GetClipboardData(uint format) => GetClipboardDataNative(format);
+
+	public static IntPtr SetClipboardData(uint format, IntPtr memory) => SetClipboardDataNative(format, memory);
+
+	public static uint GetClipboardSequenceNumber() => GetClipboardSequenceNumberNative();
+
+	public static IntPtr GlobalAlloc(uint flags, nuint bytes) => GlobalAllocNative(flags, bytes);
+
+	public static IntPtr GlobalLock(IntPtr memory) => GlobalLockNative(memory);
+
+	public static bool GlobalUnlock(IntPtr memory) => GlobalUnlockNative(memory);
+
+	public static nuint GlobalSize(IntPtr memory) => GlobalSizeNative(memory);
+
+	public static IntPtr GlobalFree(IntPtr memory) => GlobalFreeNative(memory);
+	
 	public static void EnablePerMonitorDpiAwareness()
 	{
 		if (SetProcessDpiAwarenessContext(PerMonitorAwareV2))

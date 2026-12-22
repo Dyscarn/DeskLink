@@ -28,6 +28,10 @@ internal sealed class Win32InputInjector : IInputInjector
 	private const uint KEYEVENTF_KEYUP = 0x0002;
 	private const uint KEYEVENTF_UNICODE = 0x0004;
 	private const uint MAPVK_VK_TO_VSC_EX = 4;
+	private const int VK_LCONTROL = 0xA2;
+	private const int VK_RCONTROL = 0xA3;
+	private const int VK_C = 0x43;
+	private const int VK_V = 0x56;
 
 	private const int SM_XVIRTUALSCREEN = 76;
 	private const int SM_YVIRTUALSCREEN = 77;
@@ -54,6 +58,34 @@ internal sealed class Win32InputInjector : IInputInjector
 
 			SendKey(virtualKey, down);
 		}
+	}
+
+	public void Copy()
+	{
+		lock (_lock)
+			SendCtrlChord(VK_C);
+	}
+
+	public void Paste()
+	{
+		lock (_lock)
+			SendCtrlChord(VK_V);
+	}
+
+	private void SendCtrlChord(int virtualKey)
+	{
+		bool controlDown =
+			_keysDown.Contains(VK_LCONTROL) ||
+			_keysDown.Contains(VK_RCONTROL);
+
+		if (!controlDown)
+			SendKey(VK_LCONTROL, true);
+
+		SendKey(virtualKey, true);
+		SendKey(virtualKey, false);
+
+		if (!controlDown)
+			SendKey(VK_LCONTROL, false);
 	}
 
 	public void MouseButton(MouseButton button, bool down)

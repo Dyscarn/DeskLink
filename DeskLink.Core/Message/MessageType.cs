@@ -25,4 +25,7 @@ public enum MessageType : byte
 	TextInput = 17,
 	CursorMode = 18,
 	ReleaseInputs = 19,
+	ClipboardCopy = 20,
+	ClipboardPaste = 21,
+	ClipboardText = 22,
 }

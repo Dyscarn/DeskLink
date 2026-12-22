@@ -26,6 +26,7 @@ const pinPromptForm = document.getElementById("pin-prompt");
 const pinInput = document.getElementById("pin-input");
 
 const WHEEL_DELTA = 120;
+const CLIPBOARD_MAX_BYTES = 64 * 1024;
 const CURSOR_MOVE_MS = 500;
 
 // browser event.code -> Windows virtual-key code
@@ -145,6 +146,7 @@ const pressedButtons = new Set();
 const pressedKeys = new Map();
 let composing = false;
 let deadKeyPending = false;
+let clipboardCopyPending = false;
 
 let pendingMove = null;
 let moveFrame = 0;
@@ -449,6 +451,25 @@ function updateStats() {
 	lastReport = now;
 }
 
+async function handleClipboardMessage(msg) {
+	if (msg.status !== "ok" || typeof msg.text !== "string" || msg.text.length === 0) {
+		if (msg.status !== "unchanged")
+			console.warn(`Clipboard copy failed: ${msg.status}`);
+		return;
+	}
+
+	if (!navigator.clipboard?.writeText) {
+		console.warn("Local clipboard write is not supported by this browser.");
+		return;
+	}
+
+	try {
+		await navigator.clipboard.writeText(msg.text);
+	} catch (err) {
+		console.warn("Could not write to the local clipboard.", err);
+	}
+}
+
 function handleControlMessage(text) {
 	let msg;
 	try {
@@ -492,6 +513,12 @@ function handleControlMessage(text) {
 		return;
 	}
 
+	if (msg.type === "clipboard") {
+		clipboardCopyPending = false;
+		handleClipboardMessage(msg);
+		return;
+	}
+	
 	if (msg.type !== "monitors") return;
 
 	monitors = Array.isArray(msg.monitors) ? msg.monitors : [];
@@ -777,6 +804,25 @@ keyboardSink.addEventListener("input", (event) => {
 		sendControl({ type: "text", text });
 });
 
+keyboardSink.addEventListener("paste", (event) => {
+	event.preventDefault();
+
+	if (!hasActiveSession())
+		return;
+
+	const text = event.clipboardData?.getData("text/plain") ?? "";
+	if (!text)
+		return;
+
+	if (new TextEncoder().encode(text).length > CLIPBOARD_MAX_BYTES) {
+		console.warn("Clipboard text is too large to send to the Host.");
+		return;
+	}
+
+	keyboardSink.value = "";
+	sendControl({ type: "clipboard-paste", text });
+});
+
 window.addEventListener("keydown", (event) => {
 	if (!isKeyboardFocused() || event.isComposing || composing)
 		return;
@@ -789,6 +835,36 @@ window.addEventListener("keydown", (event) => {
 
 	if (event.key === "Process" || event.key === "AltGraph")
 		return;
+
+	if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+		const key = event.key.toLowerCase();
+		const isCopy = key === "c" || event.code === "KeyC";
+		const isPaste = key === "v" || event.code === "KeyV";
+
+		if (isCopy || isPaste) {
+			deadKeyPending = false;
+			
+			if (event.repeat) {
+				event.preventDefault();
+				return;
+			}
+
+			if (isCopy) {
+				event.preventDefault();
+
+				if (!clipboardCopyPending &&
+					hasActiveSession() &&
+					sendControl({ type: "clipboard-copy" }))
+					clipboardCopyPending = true;
+			} else if (!hasActiveSession()) {
+				event.preventDefault();
+			}
+
+			// For Ctrl+V with an active session, do not preventDefault so the
+			// browser fires a paste event on keyboardSink.
+			return;
+		}
+	}
 
 	const altGraph = event.getModifierState("AltGraph");
 	const shortcut = (event.ctrlKey || event.altKey || event.metaKey) && !altGraph;
@@ -879,6 +955,7 @@ function closeStreamSocket() {
 			// already closed
 		}
 		ws = undefined;
+		clipboardCopyPending = false;
 	}
 
 	wsConnecting = false;
@@ -908,6 +985,7 @@ function connect() {
 
 	ws.onclose = () => {
 		ws = undefined;
+		clipboardCopyPending = false;
 		wsConnecting = false;
 		streaming = false;
 		monitorEl.disabled = true;

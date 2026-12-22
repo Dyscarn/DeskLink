@@ -54,6 +54,7 @@ internal static class ViewerSessionRunner
 				string? endReason = await FrameReceiver.ReceiveAsync(
 					connection.Stream,
 					hub,
+					connection,
 					connection.SessionToken
 				);
 

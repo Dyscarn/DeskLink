@@ -5,14 +5,15 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Clipboard;
 using DeskLink.Core.Message;
 using DeskLink.Core.Net;
 
 namespace DeskLink.Viewer;
 
-sealed class AuthFailedException(string message) : Exception(message) {  }
+sealed class AuthFailedException(string message) : Exception(message) { }
 
-sealed class ViewerFatalException(string message) : Exception(message) {  }
+sealed class ViewerFatalException(string message) : Exception(message) { }
 
 sealed class HostConnection : IAsyncDisposable
 {
@@ -20,10 +21,13 @@ sealed class HostConnection : IAsyncDisposable
 	private const int TLS_TIMEOUT_MS = 10_000;
 	private const int HANDSHAKE_TIMEOUT_MS = 10_000;
 	private const int SEND_TIMEOUT_MS = 2_000;
+	private const int CLIPBOARD_TIMEOUT_MS = 4_000;
 
 	private readonly TcpClient _client;
 	private readonly SemaphoreSlim _writeLock = new(1, 1);
+	private readonly Lock _clipboardLock = new();
 	private readonly CancellationTokenSource _sessionCts;
+	private TaskCompletionSource<ClipboardTextResult>? _pendingClipboard;
 	private int _disposed;
 
 	private HostConnection(
@@ -283,6 +287,73 @@ sealed class HostConnection : IAsyncDisposable
 	public Task<bool> TrySendReleaseInputsAsync()
 		=> SendCoreAsync(MessageType.ReleaseInputs, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
 
+	public async Task<ClipboardTextResult> RequestClipboardCopyAsync(CancellationToken ct)
+	{
+		if (IsDisposed)
+			return new ClipboardTextResult(ClipboardStatus.Unavailable, null);
+
+		TaskCompletionSource<ClipboardTextResult> request =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		lock (_clipboardLock)
+		{
+			_pendingClipboard?.TrySetResult(
+				new ClipboardTextResult(ClipboardStatus.Unavailable, null));
+			_pendingClipboard = request;
+		}
+
+		try
+		{
+			using CancellationTokenSource timeoutCts =
+				CancellationTokenSource.CreateLinkedTokenSource(ct, SessionToken);
+			timeoutCts.CancelAfter(CLIPBOARD_TIMEOUT_MS);
+
+			bool sent = await TrySendAsync(
+				MessageType.ClipboardCopy,
+				ReadOnlyMemory<byte>.Empty,
+				timeoutCts.Token
+			);
+
+			if (!sent)
+				return new ClipboardTextResult(ClipboardStatus.Unavailable, null);
+
+			return await request.Task.WaitAsync(timeoutCts.Token);
+		}
+		catch (OperationCanceledException)
+		{
+			return new ClipboardTextResult(ClipboardStatus.Unavailable, null);
+		}
+		finally
+		{
+			lock (_clipboardLock)
+			{
+				if (ReferenceEquals(_pendingClipboard, request))
+					_pendingClipboard = null;
+			}
+		}
+	}
+
+	public Task<bool> TrySendClipboardPasteAsync(string text, CancellationToken ct)
+	{
+		if (!ClipboardCodec.TryEncodeText(text, out byte[] payload))
+			return Task.FromResult(false);
+
+		return TrySendAsync(MessageType.ClipboardPaste, payload, ct);
+	}
+
+	public void CompleteClipboardRequest(ClipboardTextResult result)
+	{
+		TaskCompletionSource<ClipboardTextResult>? request;
+
+		lock (_clipboardLock)
+		{
+			request = _pendingClipboard;
+			_pendingClipboard = null;
+		}
+
+		request?.TrySetResult(result);
+	}
+
 	private async Task<bool> SendCoreAsync(
 		MessageType type,
 		ReadOnlyMemory<byte> payload,
@@ -325,6 +396,7 @@ sealed class HostConnection : IAsyncDisposable
 			return;
 
 		_sessionCts.Cancel();
+		CompleteClipboardRequest(new ClipboardTextResult(ClipboardStatus.Unavailable, null));
 
 		try
 		{

@@ -2,13 +2,18 @@ using System.Buffers.Binary;
 using System.Net.Security;
 using DeskLink.Core;
 using DeskLink.Core.Capture;
+using DeskLink.Core.Clipboard;
 using DeskLink.Core.Message;
 
 namespace DeskLink.Viewer;
 
 internal static class FrameReceiver
 {
-	public static async Task<string?> ReceiveAsync(SslStream stream, FrameHub hub, CancellationToken ct)
+	public static async Task<string?> ReceiveAsync(
+		SslStream stream,
+		FrameHub hub,
+		HostConnection connection,
+		CancellationToken ct)
 	{
 		int frameCount = 0;
 		long bytesSinceReport = 0;
@@ -22,6 +27,16 @@ internal static class FrameReceiver
 			if (message.Header.Type == MessageType.Disconnect)
 				return "Host ended the session.";
 
+			if (message.Header.Type == MessageType.ClipboardText)
+			{
+				if (ClipboardCodec.TryDeserializeText(message.Payload, out ClipboardTextResult result))
+					connection.CompleteClipboardRequest(result);
+				else
+					Util.WriteLineVerbose("[warn] Ignoring malformed ClipboardText message.");
+				
+				continue;
+			}
+				
 			if (message.Header.Type != MessageType.ScreenFrame)
 			{
 				Util.WriteLineVerbose($"Ignoring unexpected message {message.Header.Type}.");
