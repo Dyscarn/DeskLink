@@ -1,3 +1,5 @@
+using DeskLink.Core.Message;
+
 namespace DeskLink.Core;
 
 public sealed record CoreOptions

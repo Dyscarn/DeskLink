@@ -30,8 +30,9 @@ internal sealed class HostDiscovery : IDisposable
 	{
 		_udp = udp;
 		_cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		_queryTask = Task.Run(() => QueryLoopAsync(_cts.Token), ct);
-		_receiveTask = Task.Run(() => ReceiveLoopAsync(_cts.Token), ct);
+		CancellationToken workerCt = _cts.Token;
+		_queryTask = Task.Run(() => QueryLoopAsync(workerCt), workerCt);
+		_receiveTask = Task.Run(() => ReceiveLoopAsync(workerCt), workerCt);
 	}
 
 	private async Task QueryLoopAsync(CancellationToken ct)
@@ -220,6 +221,7 @@ internal sealed class HostDiscovery : IDisposable
 			// shutdown races are expected
 		}
 
-		_cts.Dispose();
+		if (_queryTask.IsCompleted && _receiveTask.IsCompleted)
+			_cts.Dispose();
 	}
 }

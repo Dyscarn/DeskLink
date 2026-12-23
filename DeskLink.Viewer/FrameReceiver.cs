@@ -29,11 +29,14 @@ internal static class FrameReceiver
 
 			if (message.Header.Type == MessageType.ClipboardText)
 			{
-				if (ClipboardCodec.TryDeserializeText(message.Payload, out ClipboardTextResult result))
-					connection.CompleteClipboardRequest(result);
+				if (ClipboardCodec.TryDeserializeText(
+					message.Payload,
+					out uint requestId,
+					out ClipboardTextResult result))
+					connection.CompleteClipboardRequest(requestId, result);
 				else
 					Util.WriteLineVerbose("[warn] Ignoring malformed ClipboardText message.");
-				
+
 				continue;
 			}
 				

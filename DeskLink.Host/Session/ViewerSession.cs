@@ -288,11 +288,11 @@ internal static class ViewerSession
 						injector.Text(text);
 						break;
 					case MessageType.ClipboardCopy:
-						if (message.Payload.Length != 0)
+						if (!ClipboardCodec.TryDeserializeCopyRequest(message.Payload, out uint requestId))
 							break;
 
 						if (clipboardCopyTask == null || clipboardCopyTask.IsCompleted)
-							clipboardCopyTask = HandleClipboardCopyAsync(stream, writeLock, injector, sessionCts);
+							clipboardCopyTask = HandleClipboardCopyAsync(stream, writeLock, injector, sessionCts, requestId);
 						break;
 					case MessageType.ClipboardPaste:
 						if (!ClipboardCodec.TryDecodeText(message.Payload, out string? clipboardText) || clipboardText is null)
@@ -363,7 +363,8 @@ internal static class ViewerSession
 		SslStream stream,
 		SemaphoreSlim writeLock,
 		Win32InputInjector injector,
-		CancellationTokenSource sessionCts)
+		CancellationTokenSource sessionCts,
+		uint requestId)
 	{
 		CancellationToken ct = sessionCts.Token;
 		ClipboardStatus status;
@@ -399,22 +400,21 @@ internal static class ViewerSession
 		if (ct.IsCancellationRequested)
 			return;
 
-		byte[] payload = ClipboardCodec.SerializeText(status, text);
+		byte[] payload = ClipboardCodec.SerializeText(requestId, status, text);
 		using CancellationTokenSource writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		bool lockTaken = false;
+		bool writeStarted = false;
 
 		try
 		{
 			writeCts.CancelAfter(WRITE_TIMEOUT_MS);
 			await writeLock.WaitAsync(writeCts.Token);
+			lockTaken = true;
 
-			try
-			{
-				await MessageWriter.WriteAsync(stream, MessageType.ClipboardText, payload, writeCts.Token);
-			}
-			finally
-			{
-				writeLock.Release();
-			}
+			ct.ThrowIfCancellationRequested();
+			writeStarted = true;
+			await MessageWriter.WriteAsync(stream, MessageType.ClipboardText, payload, writeCts.Token);
+			writeStarted = false;
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested)
 		{
@@ -422,12 +422,25 @@ internal static class ViewerSession
 		}
 		catch (OperationCanceledException)
 		{
-			Util.WriteLineVerbose("[warn] Timed out sending clipboard text to Viewer.");
+			if (writeStarted)
+			{
+				Util.WriteLineVerbose("[warn] Timed out sending clipboard text to Viewer; ending the session.");
+				sessionCts.Cancel();
+			}
+			else
+			{
+				Util.WriteLineVerbose("[warn] Timed out waiting to send clipboard text to Viewer.");
+			}
 		}
 		catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
 		{
 			Util.WriteLineVerbose($"[warn] Could not send clipboard text to Viewer: {ex.Message}");
 			sessionCts.Cancel();
+		}
+		finally
+		{
+			if (lockTaken)
+				writeLock.Release();
 		}
 	}
 
@@ -506,8 +519,6 @@ internal static class ViewerSession
 		CursorSuppressionState cursorState,
 		CancellationToken ct)
 	{
-		using CancellationTokenSource writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-
 		CapturedFrame? lastSent = null;
 		bool? lastDrewCursor = null;
 		int activeMonitor = -1;
@@ -543,7 +554,6 @@ internal static class ViewerSession
 			}
 
 			long frameTicks = (long)(Stopwatch.Frequency / targetFps);
-			long frameStart = Stopwatch.GetTimestamp();
 			long t0 = sw.ElapsedMilliseconds;
 			int suppressRemaining = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS);
 			int captureTimeout = suppressRemaining > 0 ? Math.Min(1000, suppressRemaining + 1) : 1000;
@@ -567,7 +577,10 @@ internal static class ViewerSession
 
 				try
 				{
+					using CancellationTokenSource writeCts =
+						CancellationTokenSource.CreateLinkedTokenSource(ct);
 					writeCts.CancelAfter(WRITE_TIMEOUT_MS);
+
 					await writeLock.WaitAsync(writeCts.Token);
 
 					try
@@ -584,10 +597,6 @@ internal static class ViewerSession
 					status.AddEvent("warn", "Frame writes stalled; ending the session.");
 					Log.Info("session", $"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
 					throw;
-				}
-				finally
-				{
-					writeCts.CancelAfter(Timeout.Infinite);
 				}
 
 				long t3 = sw.ElapsedMilliseconds;

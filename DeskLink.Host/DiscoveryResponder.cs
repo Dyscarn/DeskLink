@@ -30,7 +30,8 @@ internal sealed class DiscoveryResponder : IDisposable
 		_hostName = hostName;
 		_tcpPort = tcpPort;
 		_advertisedAddress = advertisedAddress;
-		_task = Task.Run(() => RunAsync(_cts.Token), _cts.Token);
+		CancellationToken ct = _cts.Token;
+		_task = Task.Run(() => RunAsync(ct), ct);
 	}
 
 	public static DiscoveryResponder? TryStart(IPAddress listenAddress, CancellationToken appCt)
@@ -126,6 +127,7 @@ internal sealed class DiscoveryResponder : IDisposable
 			// shutdown races are expected
 		}
 
-		_cts.Dispose();
+		if (_task.IsCompleted)
+			_cts.Dispose();
 	}
 }

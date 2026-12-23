@@ -25,9 +25,13 @@ sealed class HostConnection : IAsyncDisposable
 
 	private readonly TcpClient _client;
 	private readonly SemaphoreSlim _writeLock = new(1, 1);
+	private readonly Lock _lifecycleLock = new();
 	private readonly Lock _clipboardLock = new();
 	private readonly CancellationTokenSource _sessionCts;
-	private TaskCompletionSource<ClipboardTextResult>? _pendingClipboard;
+	private PendingClipboardRequest? _pendingClipboard;
+	private uint _nextClipboardRequestId;
+	private int _activeOperations;
+	private TaskCompletionSource? _drained;
 	private int _disposed;
 
 	private HostConnection(
@@ -278,28 +282,66 @@ sealed class HostConnection : IAsyncDisposable
 	}
 
 	public Task<bool> TrySendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct)
-		=> SendCoreAsync(type, payload, true, ct);
+		=> RunSendOperationAsync(type, payload, true, ct);
 
 	// teardown sends must work even after Ctrl+C cancelled the session token
 	public Task<bool> TrySendDisconnectAsync()
-		=> SendCoreAsync(MessageType.Disconnect, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
+		=> RunSendOperationAsync(MessageType.Disconnect, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
 
 	public Task<bool> TrySendReleaseInputsAsync()
-		=> SendCoreAsync(MessageType.ReleaseInputs, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
+		=> RunSendOperationAsync(MessageType.ReleaseInputs, ReadOnlyMemory<byte>.Empty, false, CancellationToken.None);
+
+	private async Task<bool> RunSendOperationAsync(
+		MessageType type,
+		ReadOnlyMemory<byte> payload,
+		bool linkSessionToken,
+		CancellationToken ct)
+	{
+		if (!TryBeginOperation())
+			return false;
+
+		try
+		{
+			return await SendCoreAsync(type, payload, linkSessionToken, ct);
+		}
+		finally
+		{
+			EndOperation();
+		}
+	}
 
 	public async Task<ClipboardTextResult> RequestClipboardCopyAsync(CancellationToken ct)
 	{
-		if (IsDisposed)
+		if (!TryBeginOperation())
 			return new ClipboardTextResult(ClipboardStatus.Unavailable, null);
 
-		TaskCompletionSource<ClipboardTextResult> request =
-			new(TaskCreationOptions.RunContinuationsAsynchronously);
+		try
+		{
+			return await RequestClipboardCopyCoreAsync(ct);
+		}
+		finally
+		{
+			EndOperation();
+		}
+	}
+
+	private async Task<ClipboardTextResult> RequestClipboardCopyCoreAsync(CancellationToken ct)
+	{
+		PendingClipboardRequest pending;
 
 		lock (_clipboardLock)
 		{
-			_pendingClipboard?.TrySetResult(
+			uint requestId = unchecked(++_nextClipboardRequestId);
+			if (requestId == 0)
+				requestId = unchecked(++_nextClipboardRequestId);
+
+			pending = new PendingClipboardRequest(
+				requestId,
+				new TaskCompletionSource<ClipboardTextResult>(TaskCreationOptions.RunContinuationsAsynchronously));
+
+			_pendingClipboard?.Completion.TrySetResult(
 				new ClipboardTextResult(ClipboardStatus.Unavailable, null));
-			_pendingClipboard = request;
+			_pendingClipboard = pending;
 		}
 
 		try
@@ -308,16 +350,17 @@ sealed class HostConnection : IAsyncDisposable
 				CancellationTokenSource.CreateLinkedTokenSource(ct, SessionToken);
 			timeoutCts.CancelAfter(CLIPBOARD_TIMEOUT_MS);
 
-			bool sent = await TrySendAsync(
+			bool sent = await SendCoreAsync(
 				MessageType.ClipboardCopy,
-				ReadOnlyMemory<byte>.Empty,
+				ClipboardCodec.SerializeCopyRequest(pending.Id),
+				true,
 				timeoutCts.Token
 			);
 
 			if (!sent)
 				return new ClipboardTextResult(ClipboardStatus.Unavailable, null);
 
-			return await request.Task.WaitAsync(timeoutCts.Token);
+			return await pending.Completion.Task.WaitAsync(timeoutCts.Token);
 		}
 		catch (OperationCanceledException)
 		{
@@ -327,7 +370,7 @@ sealed class HostConnection : IAsyncDisposable
 		{
 			lock (_clipboardLock)
 			{
-				if (ReferenceEquals(_pendingClipboard, request))
+				if (ReferenceEquals(_pendingClipboard, pending))
 					_pendingClipboard = null;
 			}
 		}
@@ -341,17 +384,33 @@ sealed class HostConnection : IAsyncDisposable
 		return TrySendAsync(MessageType.ClipboardPaste, payload, ct);
 	}
 
-	public void CompleteClipboardRequest(ClipboardTextResult result)
+	public void CompleteClipboardRequest(uint requestId, ClipboardTextResult result)
 	{
-		TaskCompletionSource<ClipboardTextResult>? request;
+		PendingClipboardRequest? pending;
 
 		lock (_clipboardLock)
 		{
-			request = _pendingClipboard;
+			if (_pendingClipboard?.Id != requestId)
+				return;
+
+			pending = _pendingClipboard;
 			_pendingClipboard = null;
 		}
 
-		request?.TrySetResult(result);
+		pending.Completion.TrySetResult(result);
+	}
+
+	private void CompletePendingClipboardRequest(ClipboardTextResult result)
+	{
+		PendingClipboardRequest? pending;
+
+		lock (_clipboardLock)
+		{
+			pending = _pendingClipboard;
+			_pendingClipboard = null;
+		}
+
+		pending?.Completion.TrySetResult(result);
 	}
 
 	private async Task<bool> SendCoreAsync(
@@ -363,31 +422,89 @@ sealed class HostConnection : IAsyncDisposable
 		if (IsDisposed)
 			return false;
 
-		using CancellationTokenSource timeoutCts = linkSessionToken
-			? CancellationTokenSource.CreateLinkedTokenSource(ct, SessionToken)
-			: new CancellationTokenSource();
-
-		timeoutCts.CancelAfter(SEND_TIMEOUT_MS);
+		CancellationToken sessionToken = linkSessionToken ? SessionToken : CancellationToken.None;
+		CancellationTokenSource? timeoutCts = null;
+		bool lockTaken = false;
+		bool writeStarted = false;
 
 		try
 		{
-			await _writeLock.WaitAsync(timeoutCts.Token);
+			timeoutCts = linkSessionToken
+				? CancellationTokenSource.CreateLinkedTokenSource(ct, sessionToken)
+				: new CancellationTokenSource();
 
-			try
-			{
-				await MessageWriter.WriteAsync(Stream, type, payload, timeoutCts.Token);
-				return true;
-			}
-			finally
-			{
-				_writeLock.Release();
-			}
+			timeoutCts.CancelAfter(SEND_TIMEOUT_MS);
+			await _writeLock.WaitAsync(timeoutCts.Token);
+			lockTaken = true;
+
+			timeoutCts.Token.ThrowIfCancellationRequested();
+			writeStarted = true;
+			await MessageWriter.WriteAsync(Stream, type, payload, timeoutCts.Token);
+			writeStarted = false;
+			return true;
 		}
-		catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
+		catch (OperationCanceledException) when (
+			ct.IsCancellationRequested ||
+			(linkSessionToken && sessionToken.IsCancellationRequested))
+		{
+			return false;
+		}
+		catch (OperationCanceledException ex)
+		{
+			if (linkSessionToken && writeStarted)
+			{
+				Util.WriteLineVerbose($"[warn] Timed out sending {type} to Host; ending the connection.");
+				_sessionCts.Cancel();
+			}
+			else
+			{
+				Util.WriteLineVerbose($"[warn] Could not send {type} to Host: {ex.Message}");
+			}
+
+			return false;
+		}
+		catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
 		{
 			Util.WriteLineVerbose($"[warn] Could not send {type} to Host: {ex.Message}");
 			return false;
 		}
+		finally
+		{
+			if (lockTaken)
+				_writeLock.Release();
+
+			timeoutCts?.Dispose();
+		}
+	}
+
+	private bool TryBeginOperation()
+	{
+		lock (_lifecycleLock)
+		{
+			if (Volatile.Read(ref _disposed) != 0)
+				return false;
+
+			_activeOperations++;
+			return true;
+		}
+	}
+
+	private void EndOperation()
+	{
+		TaskCompletionSource? drained = null;
+
+		lock (_lifecycleLock)
+		{
+			_activeOperations--;
+
+			if (_activeOperations == 0 && Volatile.Read(ref _disposed) != 0)
+			{
+				drained = _drained;
+				_drained = null;
+			}
+		}
+
+		drained?.TrySetResult();
 	}
 
 	public async ValueTask DisposeAsync()
@@ -396,7 +513,21 @@ sealed class HostConnection : IAsyncDisposable
 			return;
 
 		_sessionCts.Cancel();
-		CompleteClipboardRequest(new ClipboardTextResult(ClipboardStatus.Unavailable, null));
+		CompletePendingClipboardRequest(new ClipboardTextResult(ClipboardStatus.Unavailable, null));
+
+		Task? drainTask = null;
+
+		lock (_lifecycleLock)
+		{
+			if (_activeOperations > 0)
+			{
+				_drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				drainTask = _drained.Task;
+			}
+		}
+
+		if (drainTask != null)
+			await drainTask;
 
 		try
 		{
@@ -411,6 +542,10 @@ sealed class HostConnection : IAsyncDisposable
 		_sessionCts.Dispose();
 		_writeLock.Dispose();
 	}
+
+	private sealed record PendingClipboardRequest(
+		uint Id,
+		TaskCompletionSource<ClipboardTextResult> Completion);
 
 	private static async Task<Message> ReadHandshakeAsync(SslStream stream, CancellationToken ct)
 	{
