@@ -39,7 +39,7 @@
 	- [x] Logging / diagnostics
 - [ ] Phase 4 - Optional / Stretch
     - [x] Clipboard sync (text)
-    - [ ] Automated tests
+    - [x] Automated tests
     - [ ] Host goodbye packet (to instantly remove that Host from the Viewer list)
     - [ ] Firewall boostrap + packaging (easier Firewall setup)
 	- [ ] Linux host

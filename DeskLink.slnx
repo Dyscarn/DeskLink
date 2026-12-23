@@ -2,4 +2,5 @@
 	<Project Path="DeskLink.Core/DeskLink.Core.csproj" />
 	<Project Path="DeskLink.Host/DeskLink.Host.csproj" />
 	<Project Path="DeskLink.Viewer/DeskLink.Viewer.csproj" />
+	<Project Path="DeskLink.Tests/DeskLink.Tests.csproj" />
 </Solution>
