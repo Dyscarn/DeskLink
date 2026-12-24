@@ -57,4 +57,4 @@
 			- [ ] xdg-desktop-portal ScreenCast + PipeWire capture
 			- [ ] RemoteDesktop portal / libei input injection
 		- [ ] Packaging and usage docs
-	- [ ] H.264 behind codec switch	
+	- [x] H.264 behind codec switch	
