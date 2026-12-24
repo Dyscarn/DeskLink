@@ -5,12 +5,14 @@ using DeskLink.Core.Capture;
 namespace DeskLink.Viewer;
 
 /// <summary>
-/// Latest-frame hub between the host receiver and browser WebSocket sender.
-/// JPEG frames can be replaced freely. H.264 must stay in decode order, so once
-/// a delta frame is dropped all following deltas are skipped until the next keyframe.
+/// Buffer between the host receiver and the browser WebSocket sender.
+/// JPEG keeps only the latest frame. H.264 keeps frames in decode order so
+/// delta frames are never sent after a gap.
 /// </summary>
 sealed class FrameHub
 {
+	private const int MaxH264Queue = 30;
+
 	private readonly Lock _lock = new();
 	private readonly Channel<byte> _signal = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
 	{
@@ -19,12 +21,21 @@ sealed class FrameHub
 		SingleWriter = false,
 	});
 
-	private byte[]? _pending;
+	private readonly Queue<byte[]> _h264Queue = new();
+	private byte[]? _pendingJpeg;
 	private bool _waitingForKeyframe;
 	private bool _completed;
 	private long _dropped;
 
 	public long Dropped => Interlocked.Read(ref _dropped);
+	public int Queued
+	{
+		get
+		{
+			lock (_lock)
+				return _h264Queue.Count + (_pendingJpeg is not null ? 1 : 0);
+		}
+	}
 
 	public void Publish(byte[] packet)
 	{
@@ -38,37 +49,45 @@ sealed class FrameHub
 
 			if (isH264)
 			{
-				if (_waitingForKeyframe)
+				if (isKeyframe)
 				{
+					_waitingForKeyframe = false;
+				}
+				else if (_waitingForKeyframe)
+				{
+					Interlocked.Increment(ref _dropped);
+					return;
+				}
+
+				if (_h264Queue.Count >= MaxH264Queue)
+				{
+					// Discard the whole backlog; continuing after dropping a delta
+					// frame would corrupt the rest of the GOP.
+					Interlocked.Add(ref _dropped, _h264Queue.Count);
+					_h264Queue.Clear();
+
 					if (!isKeyframe)
 					{
 						Interlocked.Increment(ref _dropped);
-						return;
-					}
-
-					_waitingForKeyframe = false;
-				}
-
-				if (_pending is not null)
-				{
-					Interlocked.Increment(ref _dropped);
-					_pending = null;
-
-					if (!isKeyframe)
-					{
 						_waitingForKeyframe = true;
 						return;
 					}
 				}
 
-				_pending = packet;
+				_h264Queue.Enqueue(packet);
 			}
 			else
 			{
-				if (_pending is not null)
+				if (_h264Queue.Count > 0)
+				{
+					Interlocked.Add(ref _dropped, _h264Queue.Count);
+					_h264Queue.Clear();
+				}
+
+				if (_pendingJpeg is not null)
 					Interlocked.Increment(ref _dropped);
 
-				_pending = packet;
+				_pendingJpeg = packet;
 				_waitingForKeyframe = false;
 			}
 		}
@@ -91,8 +110,19 @@ sealed class FrameHub
 			byte[]? frame;
 			lock (_lock)
 			{
-				frame = _pending;
-				_pending = null;
+				if (_pendingJpeg is not null)
+				{
+					frame = _pendingJpeg;
+					_pendingJpeg = null;
+				}
+				else if (_h264Queue.Count > 0)
+				{
+					frame = _h264Queue.Dequeue();
+				}
+				else
+				{
+					frame = null;
+				}
 			}
 
 			if (frame is not null)

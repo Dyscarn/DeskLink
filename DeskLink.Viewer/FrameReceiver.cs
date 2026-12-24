@@ -82,7 +82,7 @@ internal static class FrameReceiver
 				long droppedNow = hub.Dropped;
 				long droppedThisSecond = droppedNow - lastDropped;
 				lastDropped = droppedNow;
-				Log.Info("stream", $"{frameCount} fps | monitor {monitor} | {width}x{height} | {codec} {frameLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
+				Log.Info("stream", $"{frameCount} fps | monitor {monitor} | {width}x{height} | {codec} {frameLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s | queue {hub.Queued}");
 				frameCount = 0;
 				bytesSinceReport = 0;
 				lastReport = now;

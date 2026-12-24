@@ -125,9 +125,11 @@ let cursorMoveTimer = 0;
 let h264Decoder = null;
 let h264Codec = "";
 let h264NeedsKeyframe = true;
-let h264Timestamp = 0;
 let h264StatusError = false;
-let h264UnsupportedShown = false;
+let h264UnsupportedShown = false
+let h264LatencySum = 0;
+let h264LatencyCount = 0;
+let h264LastLatencyLog = 0;
 
 function decodeJpeg(data) {
 	return new Promise((resolve, reject) => {
@@ -171,6 +173,18 @@ function findSps(bytes) {
 }
 
 function onH264Frame(frame) {
+	const now = performance.now();
+	const latencyMs = now - frame.timestamp / 1000;
+	h264LatencySum += latencyMs;
+	h264LatencyCount++;
+
+	if (now - h264LastLatencyLog >= 1000) {
+		console.log(`[h264] decode->output latency ${(h264LatencySum / h264LatencyCount).toFixed(1)} ms, queue=${h264Decoder?.decodeQueueSize ?? 0}`);
+		h264LastLatencyLog = now;
+		h264LatencySum = 0;
+		h264LatencyCount = 0;
+	}
+	
 	try {
 		if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
 			canvas.width = frame.displayWidth;
@@ -209,7 +223,6 @@ function resetH264Decoder() {
 
 	h264Codec = "";
 	h264NeedsKeyframe = true;
-	h264Timestamp = 0;
 }
 
 function configureH264Decoder(codec) {
@@ -1203,10 +1216,9 @@ function connect() {
 			}
 
 			try {
-				h264Timestamp += 1000;
 				h264Decoder.decode(new EncodedVideoChunk({
 					type: keyframe ? "key" : "delta",
-					timestamp: h264Timestamp,
+					timestamp: Math.round(performance.now() * 1000),
 					data: payload,
 				}));
 			} catch (err) {

@@ -12,13 +12,29 @@ namespace DeskLink.Host.Capture;
 /// Currently prefers synchronous (software) MFTs because async hardware MFTs need an
 /// event-driven pipeline that is not implemented here.
 /// </summary>
-public sealed class H264FrameEncoder : IFrameEncoder
+public sealed partial class H264FrameEncoder : IFrameEncoder
 {
 	private const uint MFT_ENUM_FLAG_SYNCMFT = 0x00000001;
 	private const uint MFT_ENUM_FLAG_SORTANDFILTER = 0x00000040;
 	private const int MF_E_BUFFERTOOSMALL = unchecked((int)0xC00D36B1);
 
-	private static readonly Guid ICodecApiIid = new("901db4c7-31ce-41a2-85dc-8fa8db6cccb2");
+	private static readonly Guid ICodecApiIid = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
+
+	private const string MicrosoftH264EncoderClsid = "6CA50344-051A-4DED-9779-A43305165E35";
+
+	[LibraryImport("ole32.dll")]
+	private static partial int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
+
+	[LibraryImport("ole32.dll")]
+	private static partial void CoUninitialize();
+
+	[LibraryImport("ole32.dll")]
+	private static partial int CoCreateInstance(
+		ref Guid rclsid,
+		IntPtr pUnkOuter,
+		uint dwClsContext,
+		ref Guid riid,
+		out IntPtr ppv);
 
 	private readonly int _fps;
 	private readonly int _bitrateKbps;
@@ -37,6 +53,8 @@ public sealed class H264FrameEncoder : IFrameEncoder
 	private byte[] _sequenceHeader = [];
 	private byte[]? _bgra;
 	private byte[]? _nv12;
+	private long _lastInputTime;
+	private long _lastLagLogTicks;
 
 	public FrameCodec Codec => FrameCodec.H264;
 
@@ -94,6 +112,30 @@ public sealed class H264FrameEncoder : IFrameEncoder
 			RefreshSequenceHeader();
 	}
 
+	private static IMFTransform? TryCreateMicrosoftH264Encoder()
+	{
+		Guid clsid = new(MicrosoftH264EncoderClsid);
+		Guid iid = typeof(IMFTransform).GUID;
+		const uint CLSCTX_INPROC_SERVER = 1;
+
+		int initHr = CoInitializeEx(IntPtr.Zero, 0); // COINIT_MULTITHREADED
+		bool shouldUninit = initHr >= 0;
+
+		try
+		{
+			int hr = CoCreateInstance(ref clsid, IntPtr.Zero, CLSCTX_INPROC_SERVER, ref iid, out IntPtr ptr);
+			if (hr < 0 || ptr == IntPtr.Zero)
+				return null;
+
+			return new IMFTransform(ptr);
+		}
+		finally
+		{
+			if (shouldUninit)
+				CoUninitialize();
+		}
+	}
+
 	private void Configure(int width, int height)
 	{
 		ReleaseTransform();
@@ -102,6 +144,17 @@ public sealed class H264FrameEncoder : IFrameEncoder
 			? (uint)_bitrateKbps
 			: (uint)Math.Clamp((long)width * height * _fps / 12000, 2_000, 30_000);
 		uint bitrateBps = bitrateKbps * 1000;
+
+		// Prefer the inbox Microsoft software encoder first. It is synchronous and
+		// exposes ICodecAPI, so we can actually enable low-latency encoding.
+		IMFTransform? software = TryCreateMicrosoftH264Encoder();
+		if (software is not null)
+		{
+			if (TryConfigureTransform(software, "Microsoft H.264 Video Encoder MFT", width, height, bitrateBps, bitrateKbps))
+				return;
+
+			software.Dispose();
+		}
 
 		RegisterTypeInfo inputInfo = new()
 		{
@@ -127,55 +180,30 @@ public sealed class H264FrameEncoder : IFrameEncoder
 			{
 				string name = "unknown";
 				IMFTransform? transform = null;
-				bool adopted = false;
 
 				try
 				{
 					name = activate.FriendlyName;
+					try
+					{
+						Guid clsid = activate.GetGUID(TransformAttributeKeys.MftTransformClsidAttribute);
+						name = string.IsNullOrEmpty(name) ? clsid.ToString() : $"{name} ({clsid})";
+					}
+					catch
+					{
+						if (string.IsNullOrEmpty(name))
+							name = "(unknown MFT)";
+					}
+
 					transform = activate.ActivateObject<IMFTransform>();
+					if (TryConfigureTransform(transform, name, width, height, bitrateBps, bitrateKbps))
+						return;
 
-					using IMFMediaType outputType = CreateOutputType(width, height, bitrateBps);
-					using IMFMediaType inputType = CreateInputType(width, height);
-
-					transform.SetOutputType(0, outputType, 0);
-					transform.SetInputType(0, inputType, 0);
-
-					OutputStreamInfo info = transform.GetOutputStreamInfo(0);
-					transform.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
-
-					_transform = transform;
-					_width = width;
-					_height = height;
-					_providesSamples = (info.Flags & (int)OutputStreamInfoFlags.OutputStreamProvidesSamples) != 0;
-					_outputBufferSize = Math.Max(info.Size, Math.Max(width * height * 2, 1024 * 1024));
-					_sequenceHeader = [];
-					_needsKeyframe = true;
-					_framesSinceKeyframe = 0;
-					adopted = true;
-
-					IntPtr codecPtr = transform.QueryInterfaceOrNull(ICodecApiIid);
-					if (codecPtr != IntPtr.Zero)
-						_codecApi = new CodecApi(codecPtr);
-
-					_codecApi?.SetUInt32(CodecApi.AVEncCommonRateControlMode, CodecApi.RateControlCbr);
-					_codecApi?.SetUInt32(CodecApi.AVEncCommonMeanBitRate, bitrateBps);
-					_codecApi?.SetBool(CodecApi.AVEncCommonLowLatency, true);
-					_codecApi?.SetUInt32(CodecApi.AVLowLatencyMode, 1);
-					_codecApi?.SetUInt32(CodecApi.AVEncMPVDefaultBPictureCount, 0);
-					_codecApi?.SetUInt32(CodecApi.AVEncMPVGOPSize, (uint)_fps);
-					_codecApi?.SetUInt32(CodecApi.AVEncVideoMaxNumRefFrame, 1);
-
-					RefreshSequenceHeader();
-					Log.Info("encode", $"H.264 encoder: {name}, {width}x{height}, {bitrateKbps} kbps");
-					return;
+					transform.Dispose();
 				}
 				catch (Exception ex)
 				{
-					if (adopted)
-						ReleaseTransform();
-					else
-						transform?.Dispose();
-
+					transform?.Dispose();
 					Util.WriteLineVerbose($"[encode] Skipping MFT '{name}': {ex.Message}");
 				}
 				finally
@@ -190,6 +218,69 @@ public sealed class H264FrameEncoder : IFrameEncoder
 		}
 
 		throw new InvalidOperationException("No usable Media Foundation H.264 encoder was found.");
+	}
+
+	private bool TryConfigureTransform(
+		IMFTransform transform,
+		string name,
+		int width,
+		int height,
+		uint bitrateBps,
+		uint bitrateKbps)
+	{
+		CodecApi? codecApi = null;
+
+		try
+		{
+			IntPtr codecPtr = transform.QueryInterfaceOrNull(ICodecApiIid);
+			if (codecPtr != IntPtr.Zero)
+				codecApi = new CodecApi(codecPtr);
+
+			// Must be set before SetOutputType: the Microsoft encoder configures
+			// its threading mode (slice vs multi-frame) during type negotiation.
+			codecApi?.SetUInt32(CodecApi.AVEncCommonRateControlMode, CodecApi.RateControlCbr);
+			codecApi?.SetUInt32(CodecApi.AVEncCommonMeanBitRate, bitrateBps);
+			codecApi?.SetBool(CodecApi.AVLowLatencyMode, true);
+			codecApi?.SetUInt32(CodecApi.AVEncMPVDefaultBPictureCount, 0);
+			codecApi?.SetUInt32(CodecApi.AVEncMPVGOPSize, (uint)_fps);
+			codecApi?.SetUInt32(CodecApi.AVEncVideoMaxNumRefFrame, 1);
+
+			using IMFMediaType outputType = CreateOutputType(width, height, bitrateBps);
+			using IMFMediaType inputType = CreateInputType(width, height);
+
+			transform.SetOutputType(0, outputType, 0);
+			transform.SetInputType(0, inputType, 0);
+
+			if (codecApi is not null)
+				Log.Info("encode", $"ICodecAPI low-latency: supported={codecApi.IsSupported(CodecApi.AVLowLatencyMode)}, modifiable={codecApi.IsModifiable(CodecApi.AVLowLatencyMode)}, value={codecApi.GetBool(CodecApi.AVLowLatencyMode)}");
+
+			OutputStreamInfo info = transform.GetOutputStreamInfo(0);
+
+			transform.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
+			transform.ProcessMessage(TMessageType.MessageNotifyStartOfStream, UIntPtr.Zero);
+
+			_transform = transform;
+			_codecApi = codecApi;
+			_width = width;
+			_height = height;
+			_providesSamples = (info.Flags & (int)OutputStreamInfoFlags.OutputStreamProvidesSamples) != 0;
+			_outputBufferSize = Math.Max(info.Size, Math.Max(width * height * 2, 1024 * 1024));
+			_sequenceHeader = [];
+			_needsKeyframe = true;
+			_framesSinceKeyframe = 0;
+			_lastLagLogTicks = 0;
+			codecApi = null;
+
+			RefreshSequenceHeader();
+			Log.Info("encode", $"H.264 encoder: {name}, {width}x{height}, {bitrateKbps} kbps, ICodecAPI={(_codecApi is not null ? "yes" : "NO")}");
+			return true;
+		}
+		catch (Exception ex)
+		{
+			codecApi?.Dispose();
+			Util.WriteLineVerbose($"[encode] Skipping MFT '{name}': {ex.Message}");
+			return false;
+		}
 	}
 
 	private IMFMediaType CreateInputType(int width, int height)
@@ -254,6 +345,7 @@ public sealed class H264FrameEncoder : IFrameEncoder
 		sample.SampleTime = _timestamp;
 		sample.SampleDuration = 10_000_000L / _fps;
 		_transform!.ProcessInput(0, sample, 0);
+		_lastInputTime = sample.SampleTime;
 		_timestamp += sample.SampleDuration;
 	}
 
@@ -296,7 +388,10 @@ public sealed class H264FrameEncoder : IFrameEncoder
 
 				byte[] bytes = ReadSample(producedSample);
 				if (bytes.Length > 0)
+				{
+					ReportLag(producedSample.SampleTime, bytes.Length);
 					ProcessOutputBytes(bytes, output);
+				}
 			}
 			finally
 			{
@@ -326,6 +421,18 @@ public sealed class H264FrameEncoder : IFrameEncoder
 			buffer.Unlock();
 		}
 		return data;
+	}
+
+	private void ReportLag(long outputSampleTime, int byteCount)
+	{
+		long sampleDuration = 10_000_000L / _fps;
+		long lagFrames = (_lastInputTime - outputSampleTime) / sampleDuration;
+		long now = Environment.TickCount64;
+		if (now - _lastLagLogTicks < 1000)
+			return;
+
+		_lastLagLogTicks = now;
+		Log.Info("encode", $"H.264 encoder output lag: {lagFrames} frame(s) = {lagFrames * 1000.0 / _fps:0} ms ({byteCount / 1024} KB)");
 	}
 
 	private void ProcessOutputBytes(byte[] raw, List<EncodedFrame> output)
@@ -577,6 +684,7 @@ public sealed class H264FrameEncoder : IFrameEncoder
 	internal sealed unsafe class CodecApi(IntPtr ptr) : IDisposable
 	{
 		public const uint RateControlCbr = 0;
+		public const uint RateControlLowDelayVbr = 4;
 
 		public static readonly Guid AVEncCommonRateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
 		public static readonly Guid AVEncCommonMeanBitRate = new("f7222374-2144-4815-b550-a37f8e12ee52");
@@ -605,6 +713,8 @@ public sealed class H264FrameEncoder : IFrameEncoder
 			TrySet(api, &variant);
 		}
 
+		private readonly HashSet<Guid> _reportedFailures = [];
+
 		private void TrySet(Guid api, CodecVariant* variant)
 		{
 			if (_ptr == IntPtr.Zero)
@@ -613,7 +723,49 @@ public sealed class H264FrameEncoder : IFrameEncoder
 			// ICodecAPI : IUnknown; SetValue is vtable slot 9
 			void*** vtbl = (void***)_ptr;
 			var setValue = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, CodecVariant*, int>)vtbl[0][9];
-			_ = setValue(_ptr, &api, variant);
+			int hr = setValue(_ptr, &api, variant);
+			if (hr < 0 && _reportedFailures.Add(api))
+				Log.Warn("encode", $"ICodecAPI {api} failed: 0x{hr:X8}");
+		}
+
+		public bool IsSupported(Guid api)
+		{
+			if (_ptr == IntPtr.Zero)
+				return false;
+
+			// ICodecAPI : IUnknown; IsSupported is vtable slot 3
+			void*** vtbl = (void***)_ptr;
+			var isSupported = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, int>)vtbl[0][3];
+			return isSupported(_ptr, &api) == 0;
+		}
+
+		public bool IsModifiable(Guid api)
+		{
+			if (_ptr == IntPtr.Zero)
+				return false;
+
+			// IsModifiable is vtable slot 4
+			void*** vtbl = (void***)_ptr;
+			var isModifiable = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, int>)vtbl[0][4];
+			return isModifiable(_ptr, &api) == 0;
+		}
+
+		public bool GetBool(Guid api)
+		{
+			CodecVariant variant = default;
+			int hr = TryGet(api, &variant);
+			return hr >= 0 && variant.vt == 11 && variant.boolVal != 0;
+		}
+
+		private int TryGet(Guid api, CodecVariant* variant)
+		{
+			if (_ptr == IntPtr.Zero)
+				return -1;
+
+			// ICodecAPI : IUnknown; GetValue is vtable slot 8
+			void*** vtbl = (void***)_ptr;
+			var getValue = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, CodecVariant*, int>)vtbl[0][8];
+			return getValue(_ptr, &api, variant);
 		}
 
 		public void Dispose()
