@@ -21,6 +21,7 @@ const setupCard = document.getElementById("setup-card");
 const networkSelect = document.getElementById("network-select");
 const startListeningBtn = document.getElementById("start-listening");
 const streamCodecEl = document.getElementById("stream-codec");
+const stopListeningBtn = document.getElementById("stop-listening");
 
 const REFRESH_MS = 1000;
 
@@ -31,6 +32,7 @@ const STATE_LABELS = {
 	streaming: "Streaming",
 	stopped: "Stopped",
 	setup: "Choose a network",
+	stopping: "Stopping...",
 };
 
 const STATE_KINDS = {
@@ -102,7 +104,7 @@ function formatCodec(codec) {
 
 function populateNetworks(candidates) {
 	const list = Array.isArray(candidates) ? candidates : [];
-	const signature = JSON.stringify(list.map((c) => c.address));
+	const signature = JSON.stringify(list);
 
 	if (signature === networkSignature)
 		return;
@@ -142,6 +144,13 @@ function render(data) {
 	
 	populateNetworks(data.networkCandidates);
 	setupCard.classList.toggle("hidden", !isSetup);
+
+	const isListening =
+		state === "waiting" ||
+		state === "authenticating" ||
+		state === "streaming";
+	
+	stopListeningBtn.classList.toggle("hidden", !isListening);	
 	
 	if (!codecRequestInFlight)
 		codecSelect.value = data.codec === "h264" ? "h264" : "jpeg";
@@ -238,6 +247,27 @@ startListeningBtn.addEventListener("click", async () => {
 	}
 	finally {
 		startListeningBtn.disabled = false;
+	}
+});
+
+stopListeningBtn.addEventListener("click", async () => {
+	stopListeningBtn.disabled = true;
+
+	try {
+		const response = await fetch("/api/listen/stop", { method: "POST" });
+		const body = await response.json().catch(() => null);
+
+		if (!response.ok)
+			throw new Error(body?.error || `HTTP ${response.status}`);
+
+		render(body);
+	}
+	catch (err) {
+		console.error("Failed to stop listening", err);
+		setStatus(err.message || "Could not stop listening", "err");
+	}
+	finally {
+		stopListeningBtn.disabled = false;
 	}
 });
 

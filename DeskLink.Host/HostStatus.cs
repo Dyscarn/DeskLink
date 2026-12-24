@@ -11,6 +11,7 @@ internal enum HostSessionState
 	Waiting,
 	Authenticating,
 	Streaming,
+	Stopping,
 	Stopped,
 }
 
@@ -61,6 +62,7 @@ internal sealed class HostStatus
 	private FrameCodec _codec = HostOptions.Codec;
 	private TaskCompletionSource<IPAddress> _listenTcs =
 		new(TaskCreationOptions.RunContinuationsAsynchronously);
+	private Action? _stopListening;
 
 	public void InitializeSetup(
 		string pin,
@@ -73,6 +75,7 @@ internal sealed class HostStatus
 			_fingerprint = fingerprint;
 			_networkCandidates = networkCandidates;
 			_state = HostSessionState.Setup;
+			_stopListening = null;
 			_listenTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		}
 
@@ -82,8 +85,9 @@ internal sealed class HostStatus
 	public bool TryRequestListen(string requestedAddress, out string error)
 	{
 		error = "";
+		List<HostNetworkCandidate> candidates = NetworkSelector.GetCandidates();
 		IPAddress parsed;
-
+	
 		lock (_lock)
 		{
 			if (_state != HostSessionState.Setup)
@@ -91,15 +95,16 @@ internal sealed class HostStatus
 				error = "Host is already listening or starting.";
 				return false;
 			}
-
-			if (!NetworkSelector.TryResolveAddress(requestedAddress, _networkCandidates, out parsed, out error))
+	
+			if (!NetworkSelector.TryResolveAddress(requestedAddress, candidates, out parsed, out error))
 				return false;
-
+	
+			_networkCandidates = candidates;
 			_state = HostSessionState.Starting;
 			_lastError = null;
 			_listenTcs.TrySetResult(parsed);
 		}
-
+	
 		AddEvent("info", $"Starting listener on {parsed}.");
 		return true;
 	}
@@ -114,15 +119,19 @@ internal sealed class HostStatus
 		return task.WaitAsync(ct);
 	}
 
-	public void ListenStarted(string listenAddress, IReadOnlyList<string> reachableAddresses)
+	public void ListenStarted(
+		string listenAddress,
+		IReadOnlyList<string> reachableAddresses,
+		Action stopListening)
 	{
 		lock (_lock)
 		{
 			_listenAddress = listenAddress;
 			_reachableAddresses = reachableAddresses;
 			_state = HostSessionState.Waiting;
+			_stopListening = stopListening;
 		}
-
+	
 		AddEvent("info", $"Listening on {listenAddress}.");
 	}
 
@@ -136,6 +145,50 @@ internal sealed class HostStatus
 		}
 
 		AddEvent("error", message);
+	}
+
+	public bool TryRequestStopListen(out string error)
+	{
+		error = "";
+		Action? stop;
+	
+		lock (_lock)
+		{
+			if (_state is not (HostSessionState.Waiting
+				or HostSessionState.Authenticating
+				or HostSessionState.Streaming))
+			{
+				error = "Host is not listening.";
+				return false;
+			}
+	
+			_state = HostSessionState.Stopping;
+			stop = _stopListening;
+			_stopListening = null;
+		}
+	
+		AddEvent("info", "Stopping listener...");
+		stop?.Invoke();
+		return true;
+	}
+	
+	public void ListenStopped()
+	{
+		lock (_lock)
+		{
+			_state = HostSessionState.Setup;
+			_listenAddress = "";
+			_reachableAddresses = [];
+			_viewerAddress = null;
+			_monitorCount = 0;
+			_selectedMonitor = -1;
+			_sessionStartedAt = null;
+			_stream = null;
+			_stopListening = null;
+			_listenTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		}
+	
+		AddEvent("info", "Stopped listening.");
 	}
 
 	public FrameCodec Codec
@@ -210,14 +263,16 @@ internal sealed class HostStatus
 	{
 		lock (_lock)
 		{
-			_state = HostSessionState.Waiting;
+			if (_state != HostSessionState.Stopping)
+				_state = HostSessionState.Waiting;
+	
 			_viewerAddress = null;
 			_monitorCount = 0;
 			_selectedMonitor = -1;
 			_sessionStartedAt = null;
 			_stream = null;
 		}
-
+	
 		AddEvent("info", "Viewer disconnected.");
 	}
 
@@ -229,6 +284,7 @@ internal sealed class HostStatus
 			_viewerAddress = null;
 			_monitorCount = 0;
 			_selectedMonitor = -1;
+			_stopListening = null;
 			_sessionStartedAt = null;
 			_stream = null;
 		}
@@ -238,8 +294,12 @@ internal sealed class HostStatus
 
 	public HostStatusSnapshot Snapshot()
 	{
+		List<HostNetworkCandidate> candidates = NetworkSelector.GetCandidates();
+	
 		lock (_lock)
 		{
+			_networkCandidates = candidates;
+	
 			return new HostStatusSnapshot(
 				_state.ToString().ToLowerInvariant(),
 				_pin,

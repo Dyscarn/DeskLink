@@ -139,6 +139,14 @@ app.MapPost("/api/listen", async (HttpContext context) =>
 	}
 });
 
+app.MapPost("/api/listen/stop", () =>
+{
+	if (!status.TryRequestStopListen(out string error))
+		return Results.Json(new { error }, statusJsonOptions, statusCode: 409);
+
+	return Results.Json(status.Snapshot(), statusJsonOptions);
+});
+
 bool uiStarted = false;
 try
 {
@@ -187,15 +195,11 @@ if (HostOptions.BindAddress is string bindAddress &&
 using CancellationTokenSource cts = new();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
-DiscoveryResponder? discovery = null;
-TcpListener? listener = null;
-
 NativeMethods.BeginHighResolutionTimers();
 
 try
 {
-	// Wait for the UI to select an interface, then bind and start discovery.
-	while (!cts.IsCancellationRequested && listener is null)
+	while (!cts.IsCancellationRequested)
 	{
 		IPAddress lanAddress;
 
@@ -208,74 +212,94 @@ try
 			break;
 		}
 
-		TcpListener candidate = new(new IPEndPoint(lanAddress, ProtocolConstants.NET_PORT));
+		TcpListener listener = new(new IPEndPoint(lanAddress, ProtocolConstants.NET_PORT));
 
 		try
 		{
-			candidate.Start();
-			listener = candidate;
+			listener.Start();
 		}
 		catch (SocketException ex)
 		{
-			candidate.Stop();
+			listener.Stop();
 			status.ListenFailed($"Could not listen on {lanAddress}:{ProtocolConstants.NET_PORT}: {ex.Message}");
 			continue;
 		}
 
-		List<string> reachableAddresses = [];
+		using CancellationTokenSource listenCts =
+			CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
 
-		if (lanAddress.Equals(IPAddress.Any))
-		{
-			Console.WriteLine("Reachable on:");
-			foreach (AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
-			{
-				string entry = $"{c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})";
-				reachableAddresses.Add(entry);
-				Console.WriteLine($"  {entry}");
-			}
-		}
-		else
-		{
-			reachableAddresses.Add($"{lanAddress}:{ProtocolConstants.NET_PORT}");
-		}
+		DiscoveryResponder? discovery = null;
 
-		Console.WriteLine($"Listening on {listener.LocalEndpoint}");
-		Console.WriteLine("Waiting for a viewer...");
-		Console.WriteLine();
-
-		status.ListenStarted(
-			listener.LocalEndpoint.ToString() ?? "",
-			reachableAddresses);
-
-		discovery = DiscoveryResponder.TryStart(lanAddress, cts.Token);
-	}
-
-	while (listener is not null && !cts.IsCancellationRequested)
-	{
 		try
 		{
-			await ViewerSession.RunAsync(listener, certificate, pin, status, cts.Token);
-		}
-		catch (Exception ex) when (ex is AuthenticationException or IOException or InvalidDataException or OperationCanceledException)
-		{
-			Console.WriteLine($"Viewer disconnected: {ex.Message}");
-			if (ex is OperationCanceledException)
-				break;
+			List<string> reachableAddresses = [];
 
-			status.SetError(ex.Message);
+			if (lanAddress.Equals(IPAddress.Any))
+			{
+				Console.WriteLine("Reachable on:");
+				foreach (AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
+				{
+					string entry = $"{c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})";
+					reachableAddresses.Add(entry);
+					Console.WriteLine($"  {entry}");
+				}
+			}
+			else
+			{
+				reachableAddresses.Add($"{lanAddress}:{ProtocolConstants.NET_PORT}");
+			}
+
+			Console.WriteLine($"Listening on {listener.LocalEndpoint}");
+			Console.WriteLine("Waiting for a viewer...");
+			Console.WriteLine();
+
+			discovery = DiscoveryResponder.TryStart(lanAddress, listenCts.Token);
+
+			status.ListenStarted(
+				listener.LocalEndpoint.ToString() ?? "",
+				reachableAddresses,
+				listenCts.Cancel);
+
+			while (!listenCts.IsCancellationRequested)
+			{
+				try
+				{
+					await ViewerSession.RunAsync(listener, certificate, pin, status, listenCts.Token);
+				}
+				catch (OperationCanceledException) when (listenCts.IsCancellationRequested)
+				{
+					break;
+				}
+				catch (Exception ex) when (ex is AuthenticationException or IOException or InvalidDataException)
+				{
+					Console.WriteLine($"Viewer disconnected: {ex.Message}");
+
+					if (listenCts.IsCancellationRequested)
+						break;
+
+					status.SetError(ex.Message);
+				}
+				finally
+				{
+					if (!listenCts.IsCancellationRequested)
+						status.ViewerDisconnected();
+				}
+			}
 		}
 		finally
 		{
-			status.ViewerDisconnected();
+			discovery?.Dispose();
+			listener.Stop();
+
+			if (!cts.IsCancellationRequested)
+				status.ListenStopped();
 		}
 	}
 }
 finally
 {
-	discovery?.Dispose();
 	NativeMethods.EndHighResolutionTimers();
 	status.SetStopped();
-	listener?.Stop();
 
 	if (uiStarted)
 	{
@@ -292,6 +316,6 @@ finally
 	await app.DisposeAsync();
 }
 
-Console.WriteLine();
-Console.WriteLine("Press Enter to exit.");
-Console.ReadLine();
+// Console.WriteLine();
+// Console.WriteLine("Press Enter to exit.");
+// Console.ReadLine();

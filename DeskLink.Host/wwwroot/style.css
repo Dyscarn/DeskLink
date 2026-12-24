@@ -239,3 +239,12 @@ button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
+
+button.danger {
+	border-color: var(--err);
+	color: var(--err);
+}
+
+button.danger:hover:not(:disabled) {
+	background: rgba(248, 113, 113, 0.1);
+}
