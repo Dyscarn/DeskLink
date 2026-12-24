@@ -126,7 +126,7 @@ internal static class ViewerSession
 
 		using DxgiScreenCapture capture = new();
 		Win32InputInjector injector = new();
-		IFrameEncoder encoder = CreateEncoder(status);
+		IFrameEncoder encoder = CreateEncoder(status.Codec, status);
 
 		try
 		{
@@ -202,9 +202,9 @@ internal static class ViewerSession
 		}
 	}
 
-	private static IFrameEncoder CreateEncoder(HostStatus status)
+	private static IFrameEncoder CreateEncoder(FrameCodec requested, HostStatus status)
 	{
-		if (HostOptions.Codec == FrameCodec.H264)
+		if (requested == FrameCodec.H264)
 		{
 			try
 			{
@@ -219,7 +219,7 @@ internal static class ViewerSession
 				status.AddEvent("warn", warn);
 			}
 		}
-
+	
 		status.AddEvent("info", "Encoding frames with JPEG.");
 		return new JpegFrameEncoder(HostOptions.Quality);
 	}
@@ -548,6 +548,7 @@ internal static class ViewerSession
 		bool forceKeyframe = true;
 		IFrameEncoder current = encoder;
 		List<EncodedFrame> encodedFrames = [];
+		FrameCodec requestedCodec = status.Codec;
 
 		Stopwatch sw = Stopwatch.StartNew();
 		long lastStats = Environment.TickCount64;
@@ -566,6 +567,23 @@ internal static class ViewerSession
 		{
 			while (!ct.IsCancellationRequested)
 			{
+				FrameCodec wantedCodec = status.Codec;
+				if (wantedCodec != requestedCodec)
+				{
+					requestedCodec = wantedCodec;
+				
+					IFrameEncoder replacement = CreateEncoder(wantedCodec, status);
+					current.Dispose();
+					current = replacement;
+				
+					// Force a new keyframe and make sure a static screen still sends a frame
+					// with the new codec immediately.
+					forceKeyframe = true;
+					lastSent = null;
+				
+					status.AddEvent("info", $"Encoding switched to {(current.Codec == FrameCodec.H264 ? "H.264" : "JPEG")}.");
+				}
+
 				int monitor = getMonitor();
 
 				if (monitor != activeMonitor)
@@ -692,6 +710,7 @@ internal static class ViewerSession
 					double actualFps = sent / elapsedSec;
 
 					status.UpdateStream(new HostStreamStats(
+						current.Codec == FrameCodec.H264 ? "h264" : "jpeg",
 						tuner.Quality,
 						actualFps,
 						sentBytes / elapsedSec,

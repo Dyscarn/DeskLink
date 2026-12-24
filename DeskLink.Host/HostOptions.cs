@@ -15,12 +15,14 @@ public sealed record HostOptions
 	public static int BitrateKbps { get; private set; }
 	public static bool SkipFirewall { get; private set; }
 	public static FrameCodec Codec { get; private set; } = FrameCodec.Jpeg;
+	public static bool NoBrowser { get; private set; }
 
 	public static void Init(string[] args)
 	{
 		CaptureTest = args.Contains("--capture-test");
 		EncodeTest = args.Contains("--encode-test");
 		SkipFirewall = args.Contains("--skip-firewall");
+		NoBrowser = args.Contains("--no-browser");
 
 		for (int i = 0; i < args.Length; i++)
 		{

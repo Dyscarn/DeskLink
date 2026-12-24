@@ -1,53 +1,76 @@
 using System.Net;
-using DeskLink.Core;
 
 namespace DeskLink.Host;
 
 internal static class NetworkSelector
 {
-	public static IPAddress ChooseAddress()
+	public static List<HostNetworkCandidate> GetCandidates()
 	{
 		List<AuthenticationUtil.LanCandidate> candidates = AuthenticationUtil.GetLanCandidates();
+		List<HostNetworkCandidate> options = [];
 
-		if (HostOptions.BindAddress is string requested)
+		foreach (AuthenticationUtil.LanCandidate c in candidates)
 		{
-			if (!IPAddress.TryParse(requested, out IPAddress? parsed))
-				throw new InvalidOperationException($"Invalid --bind address: {requested}");
-
-			if (parsed.Equals(IPAddress.Any))
-				return parsed;
-
-			if (!candidates.Any(c => c.Address.Equals(parsed)))
-				throw new InvalidOperationException($"{parsed} is not an active LAN IPv4 address on this machine. Available: {string.Join(", ", candidates.Select(c => c.Address))}");
-
-			return parsed;
+			options.Add(new HostNetworkCandidate(
+				c.Address.ToString(),
+				c.InterfaceName,
+				c.Description,
+				c.Type.ToString(),
+				c.IsPrivate,
+				c.IsLinkLocal,
+				false));
 		}
 
-		if (candidates.Count == 0)
-			throw new InvalidOperationException("No active LAN IPv4 address found. Connect an adapter or pass --bind 0.0.0.0");
+		// Keep the old --bind 0.0.0.0 capability available from the UI too.
+		options.Add(new HostNetworkCandidate(
+			IPAddress.Any.ToString(),
+			"All network adapters",
+			"Listen on every interface",
+			"Any",
+			false,
+			false,
+			true));
 
-		if (candidates.Count == 1 || Console.IsInputRedirected)
-			return candidates[0].Address;
+		return options;
+	}
 
-		Log.Info("network_selector", "Select the network to host DeskLink on:");
-		for (int i = 0; i < candidates.Count; i++)
+	public static bool TryResolveAddress(
+		string requested,
+		IReadOnlyList<HostNetworkCandidate> candidates,
+		out IPAddress address,
+		out string error)
+	{
+		error = "";
+		address = IPAddress.None;
+
+		if (!IPAddress.TryParse(requested, out IPAddress? parsed))
 		{
-			AuthenticationUtil.LanCandidate c = candidates[i];
-			string kind = c.IsPrivate ? "private" : c.IsLinkLocal ? "link-local" : "other";
-			Console.WriteLine($"  [{i + 1}] {c.Address,-15} {c.InterfaceName} ({c.Type}, {kind})");
+			error = $"Invalid address: {requested}";
+			return false;
 		}
 
-		while (true)
+		if (parsed.Equals(IPAddress.Any))
 		{
-			Console.Write($"Choice [1-{candidates.Count}] (Enter = 1): ");
-			string? line = Console.ReadLine();
-			if (string.IsNullOrWhiteSpace(line))
-				return candidates[0].Address;
-
-			if (int.TryParse(line, out int pick) && pick >= 1 && pick <= candidates.Count)
-				return candidates[pick - 1].Address;
-
-			Log.Info("network_selector", "Invalid choice.");
+			address = parsed;
+			return true;
 		}
+
+		if (!candidates.Any(c => !c.IsAny && c.Address == parsed.ToString()))
+		{
+			error = $"{parsed} is not an active LAN IPv4 address on this machine.";
+			return false;
+		}
+
+		address = parsed;
+		return true;
 	}
 }
+
+internal sealed record HostNetworkCandidate(
+	string Address,
+	string InterfaceName,
+	string Description,
+	string Type,
+	bool IsPrivate,
+	bool IsLinkLocal,
+	bool IsAny);

@@ -1,9 +1,11 @@
-﻿using System.Net;
+﻿using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using DeskLink.Core;
+using DeskLink.Core.Capture;
 using DeskLink.Core.Message;
 using DeskLink.Host;
 using DeskLink.Host.Capture;
@@ -46,46 +48,14 @@ Console.WriteLine();
 X509Certificate2 certificate = HostCertificate.GetOrCreate();
 string fingerprint = HostCertificate.GetFingerprint(certificate);
 
-// pick a lan ip we can actually bind and listen on
-IPAddress lanAddress = NetworkSelector.ChooseAddress();
-
-TcpListener listener = new(new IPEndPoint(lanAddress, ProtocolConstants.NET_PORT));
-try
-{
-	listener.Start();
-}
-catch (SocketException ex)
-{
-	Console.WriteLine($"Could not listen on {lanAddress}:{ProtocolConstants.NET_PORT}: {ex.Message}");
-	return;
-}
-
 Console.WriteLine("Certificate fingerprint:");
 Console.WriteLine(fingerprint);
 Console.WriteLine();
 
-Console.WriteLine($"Listening on {listener.LocalEndpoint}");
-
-List<string> reachableAddresses = [];
-if (lanAddress.Equals(IPAddress.Any))
-{
-	Console.WriteLine("Reachable on:");
-	foreach (AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
-	{
-		string entry = $"{c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})";
-		reachableAddresses.Add(entry);
-		Console.WriteLine($"  {entry}");
-	}
-}
-else
-{
-	reachableAddresses.Add($"{lanAddress}:{ProtocolConstants.NET_PORT}");
-}
-
-Console.WriteLine("Waiting for a viewer...");
+List<HostNetworkCandidate> networkCandidates = NetworkSelector.GetCandidates();
 
 HostStatus status = new();
-status.Initialize(pin, fingerprint, listener.LocalEndpoint.ToString() ?? "", reachableAddresses);
+status.InitializeSetup(pin, fingerprint, networkCandidates);
 
 string ownWebRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 
@@ -107,10 +77,66 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 JsonSerializerOptions statusJsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
 app.MapGet("/api/status", (HttpContext context) =>
 {
 	context.Response.Headers.CacheControl = "no-store";
 	return Results.Json(status.Snapshot(), statusJsonOptions);
+});
+
+app.MapPost("/api/settings", async (HttpContext context) =>
+{
+	try
+	{
+		using JsonDocument document = await JsonDocument.ParseAsync(context.Request.Body);
+
+		if (document.RootElement.ValueKind != JsonValueKind.Object ||
+			!document.RootElement.TryGetProperty("codec", out JsonElement codecElement) ||
+			codecElement.ValueKind != JsonValueKind.String)
+			return Results.Json(new { error = "Missing codec." }, statusJsonOptions, statusCode: 400);
+
+		string value = (codecElement.GetString() ?? "").Trim().ToLowerInvariant();
+		FrameCodec? codec = value switch
+		{
+			"h264" or "h.264" or "avc" => FrameCodec.H264,
+			"jpeg" or "jpg" => FrameCodec.Jpeg,
+			_ => null,
+		};
+
+		if (codec is null)
+			return Results.Json(new { error = "Unknown codec. Use h264 or jpeg." }, statusJsonOptions, statusCode: 400);
+
+		status.SetCodec(codec.Value);
+		return Results.Json(status.Snapshot(), statusJsonOptions);
+	}
+	catch (JsonException)
+	{
+		return Results.Json(new { error = "Invalid JSON body." }, statusJsonOptions, statusCode: 400);
+	}
+});
+
+app.MapPost("/api/listen", async (HttpContext context) =>
+{
+	try
+	{
+		using JsonDocument document = await JsonDocument.ParseAsync(context.Request.Body);
+
+		if (document.RootElement.ValueKind != JsonValueKind.Object ||
+			!document.RootElement.TryGetProperty("address", out JsonElement addressElement) ||
+			addressElement.ValueKind != JsonValueKind.String)
+			return Results.Json(new { error = "Missing address." }, statusJsonOptions, statusCode: 400);
+
+		string address = addressElement.GetString() ?? "";
+
+		if (!status.TryRequestListen(address, out string error))
+			return Results.Json(new { error }, statusJsonOptions, statusCode: 400);
+
+		return Results.Json(status.Snapshot(), statusJsonOptions);
+	}
+	catch (JsonException)
+	{
+		return Results.Json(new { error = "Invalid JSON body." }, statusJsonOptions, statusCode: 400);
+	}
 });
 
 bool uiStarted = false;
@@ -118,22 +144,113 @@ try
 {
 	await app.StartAsync();
 	uiStarted = true;
-	Console.WriteLine($"Host UI: http://127.0.0.1:{HostOptions.UiPort}");
+
+	string uiUrl = $"http://127.0.0.1:{HostOptions.UiPort}";
+	Console.WriteLine($"Host UI: {uiUrl}");
 	Console.WriteLine();
+
+	if (!HostOptions.NoBrowser)
+	{
+		try
+		{
+			Process.Start(new ProcessStartInfo
+			{
+				FileName = uiUrl,
+				UseShellExecute = true,
+			});
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"[warn] Could not open Host UI in browser: {ex.Message}");
+		}
+	}
 }
 catch (Exception ex)
 {
 	Console.WriteLine($"[warn] Could not start Host UI on 127.0.0.1:{HostOptions.UiPort}: {ex.Message}");
 }
 
+if (!uiStarted && HostOptions.BindAddress is null)
+{
+	Console.WriteLine("[error] Host UI failed to start and no --bind address was supplied.");
+	await app.DisposeAsync();
+	return;
+}
+
+// --bind still works as before, but without it the address is chosen in the UI.
+if (HostOptions.BindAddress is string bindAddress &&
+	!status.TryRequestListen(bindAddress, out string bindError))
+{
+	Console.WriteLine($"[warn] {bindError} Choose an address in the Host UI.");
+}
+
 using CancellationTokenSource cts = new();
-DiscoveryResponder? discovery = DiscoveryResponder.TryStart(lanAddress, cts.Token);
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
+DiscoveryResponder? discovery = null;
+TcpListener? listener = null;
+
 NativeMethods.BeginHighResolutionTimers();
+
 try
 {
-	while (!cts.IsCancellationRequested)
+	// Wait for the UI to select an interface, then bind and start discovery.
+	while (!cts.IsCancellationRequested && listener is null)
+	{
+		IPAddress lanAddress;
+
+		try
+		{
+			lanAddress = await status.WaitForListenRequestAsync(cts.Token);
+		}
+		catch (OperationCanceledException)
+		{
+			break;
+		}
+
+		TcpListener candidate = new(new IPEndPoint(lanAddress, ProtocolConstants.NET_PORT));
+
+		try
+		{
+			candidate.Start();
+			listener = candidate;
+		}
+		catch (SocketException ex)
+		{
+			candidate.Stop();
+			status.ListenFailed($"Could not listen on {lanAddress}:{ProtocolConstants.NET_PORT}: {ex.Message}");
+			continue;
+		}
+
+		List<string> reachableAddresses = [];
+
+		if (lanAddress.Equals(IPAddress.Any))
+		{
+			Console.WriteLine("Reachable on:");
+			foreach (AuthenticationUtil.LanCandidate c in AuthenticationUtil.GetLanCandidates())
+			{
+				string entry = $"{c.Address}:{ProtocolConstants.NET_PORT} ({c.InterfaceName})";
+				reachableAddresses.Add(entry);
+				Console.WriteLine($"  {entry}");
+			}
+		}
+		else
+		{
+			reachableAddresses.Add($"{lanAddress}:{ProtocolConstants.NET_PORT}");
+		}
+
+		Console.WriteLine($"Listening on {listener.LocalEndpoint}");
+		Console.WriteLine("Waiting for a viewer...");
+		Console.WriteLine();
+
+		status.ListenStarted(
+			listener.LocalEndpoint.ToString() ?? "",
+			reachableAddresses);
+
+		discovery = DiscoveryResponder.TryStart(lanAddress, cts.Token);
+	}
+
+	while (listener is not null && !cts.IsCancellationRequested)
 	{
 		try
 		{
@@ -158,6 +275,7 @@ finally
 	discovery?.Dispose();
 	NativeMethods.EndHighResolutionTimers();
 	status.SetStopped();
+	listener?.Stop();
 
 	if (uiStarted)
 	{
@@ -173,8 +291,6 @@ finally
 
 	await app.DisposeAsync();
 }
-
-listener.Stop();
 
 Console.WriteLine();
 Console.WriteLine("Press Enter to exit.");

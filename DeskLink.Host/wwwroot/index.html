@@ -28,6 +28,28 @@
 			</section>
 
 			<section class="card">
+				<h2>Encoding</h2>
+				<label class="field" for="codec">
+					<span>Stream codec</span>
+					<select id="codec">
+						<option value="jpeg">JPEG</option>
+						<option value="h264">H.264</option>
+					</select>
+				</label>
+				<p class="hint">Used for the current viewer and future sessions.</p>
+			</section>
+
+			<section id="setup-card" class="card hidden">
+				<h2>Network</h2>
+				<label class="field" for="network-select">
+					<span>Listen on</span>
+					<select id="network-select"></select>
+				</label>
+				<button id="start-listening" type="button">Start listening</button>
+				<p class="hint">Choose the interface viewers should connect to.</p>
+			</section>
+
+			<section class="card">
 				<h2>Listening</h2>
 				<p id="listen-address" class="mono">...</p>
 				<ul id="reachable" class="list"></ul>
@@ -57,6 +79,8 @@
 					<dd id="skipped">-</dd>
 					<dt>Sessions</dt>
 					<dd id="session-count">-</dd>
+					<dt>Codec</dt>
+					<dd id="stream-codec">-</dd>
 				</dl>
 			</section>
 

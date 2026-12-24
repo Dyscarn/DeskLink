@@ -16,6 +16,11 @@ const sessionCountEl = document.getElementById("session-count");
 const eventsEl = document.getElementById("events");
 const errorCard = document.getElementById("error-card");
 const errorEl = document.getElementById("error");
+const codecSelect = document.getElementById("codec");
+const setupCard = document.getElementById("setup-card");
+const networkSelect = document.getElementById("network-select");
+const startListeningBtn = document.getElementById("start-listening");
+const streamCodecEl = document.getElementById("stream-codec");
 
 const REFRESH_MS = 1000;
 
@@ -25,6 +30,7 @@ const STATE_LABELS = {
 	authenticating: "Authenticating...",
 	streaming: "Streaming",
 	stopped: "Stopped",
+	setup: "Choose a network",
 };
 
 const STATE_KINDS = {
@@ -32,6 +38,9 @@ const STATE_KINDS = {
 	authenticating: "warn",
 	stopped: "err",
 };
+
+let codecRequestInFlight = false;
+let networkSignature = "";
 
 function setStatus(text, kind) {
 	statusEl.textContent = text;
@@ -87,13 +96,59 @@ function renderEvents(events) {
 	}
 }
 
+function formatCodec(codec) {
+	return codec === "h264" ? "H.264" : codec === "jpeg" ? "JPEG" : "-";
+}
+
+function populateNetworks(candidates) {
+	const list = Array.isArray(candidates) ? candidates : [];
+	const signature = JSON.stringify(list.map((c) => c.address));
+
+	if (signature === networkSignature)
+		return;
+
+	networkSignature = signature;
+	const previous = networkSelect.value;
+	networkSelect.textContent = "";
+
+	for (const candidate of list) {
+		const option = document.createElement("option");
+		option.value = candidate.address;
+
+		const kind = candidate.isAny
+			? ""
+			: candidate.isPrivate
+				? "private"
+				: candidate.isLinkLocal
+					? "link-local"
+					: "other";
+
+		option.textContent = candidate.isAny
+			? `${candidate.address} — ${candidate.interfaceName}`
+			: `${candidate.address} — ${candidate.interfaceName}${kind ? ` (${kind})` : ""}`;
+
+		networkSelect.appendChild(option);
+	}
+
+	if (list.some((c) => c.address === previous))
+		networkSelect.value = previous;
+}
+
 function render(data) {
 	const state = data.state ?? "starting";
 	setStatus(STATE_LABELS[state] ?? state, STATE_KINDS[state]);
 
+	const isSetup = state === "setup";
+	
+	populateNetworks(data.networkCandidates);
+	setupCard.classList.toggle("hidden", !isSetup);
+	
+	if (!codecRequestInFlight)
+		codecSelect.value = data.codec === "h264" ? "h264" : "jpeg";
+
 	pinEl.textContent = data.pin ? data.pin.replace(/^(\d{4})(\d{4})$/, "$1 $2") : "------";
 	fingerprintEl.textContent = data.fingerprint || "...";
-	listenAddressEl.textContent = data.listenAddress || "...";
+	listenAddressEl.textContent = data.listenAddress || (isSetup ? "Not listening yet" : "...");
 
 	reachableEl.textContent = "";
 	for (const address of data.reachableAddresses ?? []) {
@@ -116,6 +171,7 @@ function render(data) {
 	skippedEl.textContent = stream ? String(stream.skipped) : "-";
 	sessionCountEl.textContent = String(data.sessionCount ?? 0);
 	sessionTimeEl.textContent = formatDuration(data.sessionStartedAt);
+	streamCodecEl.textContent = stream ? formatCodec(stream.codec) : "-";
 
 	renderEvents(data.events);
 
@@ -128,6 +184,62 @@ function render(data) {
 		errorCard.classList.add("hidden");
 	}
 }
+
+codecSelect.addEventListener("change", async () => {
+	codecRequestInFlight = true;
+	codecSelect.disabled = true;
+
+	try {
+		const response = await fetch("/api/settings", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ codec: codecSelect.value }),
+		});
+
+		const body = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error(body?.error || `HTTP ${response.status}`);
+
+		render(body);
+	}
+	catch (err) {
+		console.error("Failed to update codec", err);
+		setStatus(err.message || "Could not update codec", "err");
+	}
+	finally {
+		codecRequestInFlight = false;
+		codecSelect.disabled = false;
+	}
+});
+
+startListeningBtn.addEventListener("click", async () => {
+	const address = networkSelect.value;
+	if (!address)
+		return;
+
+	startListeningBtn.disabled = true;
+
+	try {
+		const response = await fetch("/api/listen", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ address }),
+		});
+
+		const body = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error(body?.error || `HTTP ${response.status}`);
+
+		render(body);
+	}
+	catch (err) {
+		console.error("Failed to start listening", err);
+		setStatus(err.message || "Could not start listening", "err");
+	}
+	finally {
+		startListeningBtn.disabled = false;
+	}
+});
 
 async function refresh() {
 	try {

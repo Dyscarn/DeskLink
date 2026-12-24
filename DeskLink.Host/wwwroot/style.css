@@ -202,3 +202,40 @@ body {
 	border-left-color: var(--err);
 	color: var(--err);
 }
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	font-size: 0.9rem;
+}
+
+.field > span {
+	color: var(--muted);
+}
+
+select,
+button {
+	font: inherit;
+	color: var(--text);
+	background: #11151b;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	padding: 0.45rem 0.6rem;
+}
+
+button {
+	margin-top: 0.75rem;
+	cursor: pointer;
+	border-color: var(--ok);
+	color: var(--ok);
+}
+
+button:hover:not(:disabled) {
+	background: rgba(74, 222, 128, 0.1);
+}
+
+button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
