@@ -255,6 +255,9 @@ try
 
 			discovery = DiscoveryResponder.TryStart(lanAddress, listenCts.Token);
 
+			if (discovery is null)
+				status.AddEvent("warn", "LAN discovery failed to start on UDP 5001.");
+
 			status.ListenStarted(
 				listener.LocalEndpoint.ToString() ?? "",
 				reachableAddresses,

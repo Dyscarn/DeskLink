@@ -16,13 +16,37 @@ Thanks for understanding.
 
 ## Firewall setup
 
-On Windows, the firewall rules are automatically set up the first time you open the Host to be able to receive broadcast through port 5001 and to receive data through port 5000.
+### Host
 
-On the Viewer, on both Windows and Linux, no rules should be touched as outbound rules are normally open by default. If you're using Linux and you explicitly closed both outbound ports, execute this to open them:
+The Host currently runs on Windows. On the first launch it automatically creates Windows Firewall rules for:
+
+- **TCP 5000 inbound** — Viewer connects to the Host here
+- **UDP 5001 inbound** — Host receives LAN discovery broadcasts here
+
+If the rules cannot be added automatically, allow those ports for **Private** networks manually. You can also run the Host once as administrator, or pass `--skip-firewall` if you manage firewall rules yourself.
+
+### Viewer
+
+The Viewer connects outbound to the Host and receives LAN discovery replies:
+
+- **TCP 5000 outbound** — connection to the Host
+- **UDP 5001 outbound** — discovery broadcasts
+- **UDP 5002 inbound** — discovery replies from the Host
+
+On Windows, outbound connections are allowed by default. If Windows Firewall prompts for `DeskLink.Viewer.exe`, allow it on **Private** networks.
+
+On Linux with UFW enabled, allow the outbound ports and the inbound discovery reply port:
 
 ```console
 foo@bar:~$ sudo ufw allow out 5000/tcp
 foo@bar:~$ sudo ufw allow out 5001/udp
+foo@bar:~$ sudo ufw allow in 5002/udp
+```
+
+Without the inbound `5002/udp` rule, the Viewer can send discovery broadcasts but UFW may drop the Host's reply. Check the result with:
+
+```console
+foo@bar:~$ sudo ufw status verbose
 ```
 
 ## Running a packaged build

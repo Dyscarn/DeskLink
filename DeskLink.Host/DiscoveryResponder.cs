@@ -58,7 +58,7 @@ internal sealed class DiscoveryResponder : IDisposable
 		}
 		catch (Exception ex) when (ex is SocketException or IOException)
 		{
-			Log.Warn("discovery", $"LAN discovery unavailable on UDP {DiscoveryProtocol.DISCOVERY_PORT}.");
+			Log.Warn("discovery", $"LAN discovery unavailable on UDP {DiscoveryProtocol.DISCOVERY_PORT}: {ex.Message}");
 			return null;
 		}
 	}

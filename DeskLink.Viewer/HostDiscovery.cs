@@ -209,10 +209,24 @@ internal sealed class HostDiscovery : IDisposable
 	{
 		try
 		{
-			UdpClient udp = new(new IPEndPoint(IPAddress.Any, 0));
+			UdpClient udp;
+	
+			try
+			{
+				udp = new UdpClient(new IPEndPoint(IPAddress.Any, DiscoveryProtocol.VIEWER_DISCOVERY_PORT));
+			}
+			catch (SocketException)
+			{
+				// Another Viewer instance may already own the fixed port.
+				// Fall back to an ephemeral port; on Linux this needs the
+				// firewall to allow the LAN or the fixed port to be free.
+				udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
+			}
+	
 			udp.Client.EnableBroadcast = true;
-
-			Log.Info("discovery", "Searching for DeskLink Hosts on the LAN.");
+	
+			int localPort = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+			Log.Info("discovery", $"Searching for DeskLink Hosts on the LAN (UDP {localPort}).");
 			return new HostDiscovery(udp, ct);
 		}
 		catch (Exception ex) when (ex is SocketException or IOException)

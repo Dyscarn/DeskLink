@@ -10,6 +10,7 @@ public sealed record DiscoveryGoodbye(string? AdvertisedAddress);
 public static class DiscoveryProtocol
 {
 	public const int DISCOVERY_PORT = 5001;
+	public const int VIEWER_DISCOVERY_PORT = 5002;
 	public const byte VERSION = 1;
 
 	private const int MAX_HOSTNAME_BYTES = 63;
