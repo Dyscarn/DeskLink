@@ -42,6 +42,7 @@
     - [x] Automated tests
     - [x] Host goodbye packet (to instantly remove that Host from the Viewer list)
     - [x] Firewall boostrap + packaging (easier Firewall setup)
+        - [ ] Viewer setup for both Windows and Linux with ufw
 	- [ ] Linux host
 		- [ ] Extract platform abstractions
 			- [ ] IScreenCapture
