@@ -486,3 +486,5 @@ $RECYCLE.BIN/
 # Sensitive info
 *.pem
 *.key
+
+dist/

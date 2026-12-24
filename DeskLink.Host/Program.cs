@@ -34,6 +34,9 @@ Console.WriteLine("DeskLink Host");
 Console.WriteLine("=============");
 Console.WriteLine();
 
+if (!HostOptions.SkipFirewall)
+	FirewallBootstrapper.EnsureRules();
+
 // the pin is what proves the viewer is really talking to you and not some middleman
 string pin = HostOptions.Pin ?? PinGenerator.Generate();
 Console.WriteLine($"PIN: {pin}");

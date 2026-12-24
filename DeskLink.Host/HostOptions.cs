@@ -11,11 +11,13 @@ public sealed record HostOptions
 	public static string? Pin { get; private set; }
 	public static int Quality { get; private set; } = 85;
 	public static int BitrateKbps { get; private set; }
+	public static bool SkipFirewall { get; private set; }
 
 	public static void Init(string[] args)
 	{
 		CaptureTest = args.Contains("--capture-test");
 		EncodeTest = args.Contains("--encode-test");
+		SkipFirewall = args.Contains("--skip-firewall");
 
 		for (int i = 0; i < args.Length; i++)
 		{
