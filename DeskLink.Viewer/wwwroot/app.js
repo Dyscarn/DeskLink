@@ -122,6 +122,12 @@ let hostCursorVisible = true;
 let cursorMode = "auto";
 let viewerMoving = false;
 let cursorMoveTimer = 0;
+let h264Decoder = null;
+let h264Codec = "";
+let h264NeedsKeyframe = true;
+let h264Timestamp = 0;
+let h264StatusError = false;
+let h264UnsupportedShown = false;
 
 function decodeJpeg(data) {
 	return new Promise((resolve, reject) => {
@@ -141,6 +147,105 @@ function decodeJpeg(data) {
 		img.src = url;
 	});
 }
+
+function findSps(bytes) {
+	for (let i = 0; i + 3 < bytes.length; i++) {
+		if (bytes[i] !== 0 || bytes[i + 1] !== 0)
+			continue;
+
+		let start = 0;
+		if (bytes[i + 2] === 1)
+			start = i + 3;
+		else if (bytes[i + 2] === 0 && i + 3 < bytes.length && bytes[i + 3] === 1)
+			start = i + 4;
+		else
+			continue;
+
+		if (start + 3 < bytes.length && (bytes[start] & 0x1f) === 7)
+			return [bytes[start + 1], bytes[start + 2], bytes[start + 3]];
+
+		i = start - 1;
+	}
+
+	return null;
+}
+
+function onH264Frame(frame) {
+	try {
+		if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+			canvas.width = frame.displayWidth;
+			canvas.height = frame.displayHeight;
+			fitCanvasToStage();
+		}
+
+		ctx.drawImage(frame, 0, 0);
+
+		rendered++;
+		canvas.classList.add("visible");
+		placeholder.classList.add("hidden");
+
+		if (h264StatusError) {
+			h264StatusError = false;
+			if (currentState === "streaming")
+				setStatus("Connected", "ok");
+		}
+
+		updateStats();
+	} finally {
+		frame.close();
+	}
+}
+
+function resetH264Decoder() {
+	if (h264Decoder) {
+		try {
+			if (h264Decoder.state !== "closed")
+				h264Decoder.close();
+		} catch {
+			// already closed
+		}
+		h264Decoder = null;
+	}
+
+	h264Codec = "";
+	h264NeedsKeyframe = true;
+	h264Timestamp = 0;
+}
+
+function configureH264Decoder(codec) {
+	if (h264Decoder && h264Codec === codec && h264Decoder.state === "configured")
+		return;
+
+	resetH264Decoder();
+
+	const decoder = new VideoDecoder({
+		output: onH264Frame,
+		error: (err) => {
+			console.error("H.264 decoder error", err);
+			if (h264Decoder === decoder) {
+				resetH264Decoder();
+				h264StatusError = true;
+				if (currentState === "streaming")
+					setStatus("H.264 decoder reset - waiting for keyframe", "warn");
+			}
+		},
+	});
+
+	try {
+		decoder.configure({ codec, optimizeForLatency: true });
+	} catch (err) {
+		try {
+			decoder.close();
+		} catch {
+			// ignore
+		}
+		throw err;
+	}
+
+	h264Decoder = decoder;
+	h264Codec = codec;
+}
+
 
 const pressedButtons = new Set();
 const pressedKeys = new Map();
@@ -969,6 +1074,9 @@ function closeStreamSocket() {
 
 	wsConnecting = false;
 	streaming = false;
+	resetH264Decoder();
+	h264StatusError = false;
+	h264UnsupportedShown = false;
 	updateLocalCursor();
 }
 
@@ -981,6 +1089,9 @@ function connect() {
 
 	wsConnecting = true;
 	streaming = false;
+	resetH264Decoder();
+	h264StatusError = false;
+	h264UnsupportedShown = false;
 	updateLocalCursor();
 	setStatus("Connecting...", "warn");
 	monitorEl.disabled = true;
@@ -997,6 +1108,8 @@ function connect() {
 		clipboardCopyPending = false;
 		wsConnecting = false;
 		streaming = false;
+		resetH264Decoder();
+		h264StatusError = false;
 		monitorEl.disabled = true;
 		releaseAllInputs();
 		updateLocalCursor();
@@ -1021,17 +1134,109 @@ function connect() {
 		bytes += event.data.byteLength;
 		updateStats();
 
+		const packet = new Uint8Array(event.data);
+		if (packet.length < 2) {
+			dropped++;
+			updateStats();
+			return;
+		}
+
+		const flags = packet[0];
+		const codec = packet[1];
+		const payload = packet.subarray(2);
+		const keyframe = (flags & 2) !== 0;
+
+		if (codec === 2) {
+			hostCursorVisible = (flags & 1) !== 0;
+			updateLocalCursor();
+
+			if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") {
+				if (!h264UnsupportedShown) {
+					h264UnsupportedShown = true;
+					setStatus("H.264 stream needs Chrome/Edge with WebCodecs", "err");
+				}
+				dropped++;
+				updateStats();
+				return;
+			}
+
+			if (!keyframe && h264NeedsKeyframe) {
+				dropped++;
+				updateStats();
+				return;
+			}
+
+			if (keyframe) {
+				const sps = findSps(payload);
+				if (!sps) {
+					console.warn("Dropping H.264 keyframe without SPS");
+					h264NeedsKeyframe = true;
+					dropped++;
+					updateStats();
+					return;
+				}
+
+				const codecString = "avc1." +
+					sps.map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+
+				try {
+					configureH264Decoder(codecString);
+				} catch (err) {
+					console.error("Failed to configure H.264 decoder", err);
+					resetH264Decoder();
+					h264StatusError = true;
+					if (currentState === "streaming")
+						setStatus("H.264 decoder unavailable", "err");
+					dropped++;
+					updateStats();
+					return;
+				}
+
+				h264NeedsKeyframe = false;
+			}
+
+			if (!h264Decoder || h264Decoder.state !== "configured") {
+				h264NeedsKeyframe = true;
+				dropped++;
+				updateStats();
+				return;
+			}
+
+			try {
+				h264Timestamp += 1000;
+				h264Decoder.decode(new EncodedVideoChunk({
+					type: keyframe ? "key" : "delta",
+					timestamp: h264Timestamp,
+					data: payload,
+				}));
+			} catch (err) {
+				console.error("H.264 decode call failed", err);
+				resetH264Decoder();
+				h264StatusError = true;
+				if (currentState === "streaming")
+					setStatus("H.264 decoder reset - waiting for keyframe", "warn");
+				dropped++;
+			}
+
+			updateStats();
+			return;
+		}
+
+		if (codec !== 1) {
+			dropped++;
+			updateStats();
+			return;
+		}
+
 		if (decoding) {
 			dropped++;
 			updateStats();
 			return;
 		}
 		decoding = true;
-		
-		const packet = new Uint8Array(event.data);
 
 		try {
-			const img = await decodeJpeg(packet.subarray(1));
+			const img = await decodeJpeg(payload);
 
 			if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
 				canvas.width = img.naturalWidth;
@@ -1040,8 +1245,8 @@ function connect() {
 			}
 
 			ctx.drawImage(img, 0, 0);
-			
-			hostCursorVisible = packet[0] & 1 !== 0;
+
+			hostCursorVisible = (flags & 1) !== 0;
 			updateLocalCursor();
 
 			rendered++;
@@ -1060,6 +1265,7 @@ monitorEl.addEventListener("change", () => {
 	if (ws?.readyState !== WebSocket.OPEN) return;
 
 	releaseAllInputs();
+	resetH264Decoder();
 	selectedMonitor = Number(monitorEl.value);
 	sendControl({ type: "select", monitor: selectedMonitor });
 });

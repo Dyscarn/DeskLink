@@ -246,13 +246,13 @@ static async Task SendFramesAsync(
 	SemaphoreSlim sendLock,
 	CancellationToken ct)
 {
-	await foreach (byte[] jpeg in hub.Reader.ReadAllAsync(ct))
+	await foreach (byte[] packet in hub.ReadAllAsync(ct))
 	{
 		await sendLock.WaitAsync(ct);
 
 		try
 		{
-			await ws.SendAsync(jpeg, WebSocketMessageType.Binary, true, ct);
+			await ws.SendAsync(packet, WebSocketMessageType.Binary, true, ct);
 		}
 		finally
 		{

@@ -53,23 +53,28 @@ internal static class FrameReceiver
 				throw new InvalidDataException("Malformed frame: payload shorter than prefix.");
 
 			FrameCodec codec = (FrameCodec)payload[0];
+			if (codec is not (FrameCodec.Jpeg or FrameCodec.H264))
+				throw new InvalidDataException($"Unsupported frame coded {(byte)codec}.");
+
 			bool hostCursorVisible = (payload[1] & 1) != 0;
+			bool keyframe = (payload[1] & 2) != 0;
 			int monitor = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(2, 2));
 			int width = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(4, 4)));
 			int height = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(8, 4)));
-			int jpegLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(12, 4)));
+			int frameLength = checked((int)BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(12, 4)));
 
-			if (codec != FrameCodec.Jpeg || width <= 0 || height <= 0 || jpegLength != payload.Length - prefix)
+			if (width <= 0 || height <= 0 || frameLength != payload.Length - prefix)
 				throw new InvalidDataException("Malformed frame header.");
 
 			// send pure JPEG bytes to the browser
-			byte[] packet = new byte[1 + jpegLength];
-			packet[0] = (byte)(hostCursorVisible ? 1 : 0);
-			payload.AsSpan(prefix, jpegLength).CopyTo(packet.AsSpan(1));
+			byte[] packet = new byte[2 + frameLength];
+			packet[0] = (byte)((hostCursorVisible ? 1 : 0) | (keyframe ? 2 : 0));
+			packet[1] = (byte)codec;
+			payload.AsSpan(prefix, frameLength).CopyTo(packet.AsSpan(2));
 			hub.Publish(packet);
 
 			frameCount++;
-			bytesSinceReport += jpegLength;
+			bytesSinceReport += frameLength;
 
 			long now = Environment.TickCount64;
 			if (now - lastReport >= 1000)
@@ -77,7 +82,7 @@ internal static class FrameReceiver
 				long droppedNow = hub.Dropped;
 				long droppedThisSecond = droppedNow - lastDropped;
 				lastDropped = droppedNow;
-				Log.Info("stream", $"{frameCount} fps | monitor {monitor} | {width}x{height} | {jpegLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
+				Log.Info("stream", $"{frameCount} fps | monitor {monitor} | {width}x{height} | {codec} {frameLength / 1024} KB/frame | {bytesSinceReport / 1024} KB/s | {droppedThisSecond} dropped/s");
 				frameCount = 0;
 				bytesSinceReport = 0;
 				lastReport = now;
