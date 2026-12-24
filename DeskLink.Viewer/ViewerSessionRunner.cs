@@ -110,7 +110,7 @@ internal static class ViewerSessionRunner
 					await connection.DisposeAsync();
 				}
 
-				hub?.Writer.TryComplete();
+				hub?.Complete();
 			}
 
 			if (gracefulShutdown || terminal)
