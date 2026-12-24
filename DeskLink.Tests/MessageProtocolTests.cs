@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using DeskLink.Core.Capture;
 using DeskLink.Core.Message;
 using Xunit;
 
@@ -92,5 +93,34 @@ public sealed class MessageProtocolTests
 		header[3] = (byte)type;
 		BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4, 4), payloadLength);
 		return header;
+	}
+
+	[Fact]
+	public async Task WriteFrame_WritesCodecFlagsAndPayload()
+	{
+		using MemoryStream stream = new();
+		CapturedFrame frame = new(640, 480, 640 * 4, new byte[640 * 4 * 480], 2);
+		byte[] encoded = [1, 2, 3, 4];
+
+		await MessageWriter.WriteFrameAsync(
+			stream,
+			frame,
+			encoded,
+			FrameCodec.H264,
+			keyframe: true,
+			cursorVisible: true,
+			CancellationToken.None);
+
+		stream.Position = 0;
+		Message message = await MessageReader.ReadAsync(stream);
+
+		Assert.Equal(MessageType.ScreenFrame, message.Header.Type);
+		Assert.Equal((byte)FrameCodec.H264, message.Payload[0]);
+		Assert.Equal(3, message.Payload[1]);
+		Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16BigEndian(message.Payload.AsSpan(2, 2)));
+		Assert.Equal(640u, BinaryPrimitives.ReadUInt32BigEndian(message.Payload.AsSpan(4, 4)));
+		Assert.Equal(480u, BinaryPrimitives.ReadUInt32BigEndian(message.Payload.AsSpan(8, 4)));
+		Assert.Equal(4u, BinaryPrimitives.ReadUInt32BigEndian(message.Payload.AsSpan(12, 4)));
+		Assert.Equal(encoded, message.Payload.AsSpan(ProtocolConstants.FRAME_PREFIX_SIZE).ToArray());
 	}
 }

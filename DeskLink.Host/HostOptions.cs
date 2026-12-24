@@ -1,3 +1,5 @@
+using DeskLink.Core.Capture;
+
 namespace DeskLink.Host;
 
 public sealed record HostOptions
@@ -12,6 +14,7 @@ public sealed record HostOptions
 	public static int Quality { get; private set; } = 85;
 	public static int BitrateKbps { get; private set; }
 	public static bool SkipFirewall { get; private set; }
+	public static FrameCodec Codec { get; private set; } = FrameCodec.Jpeg;
 
 	public static void Init(string[] args)
 	{
@@ -60,6 +63,18 @@ public sealed record HostOptions
 			if (args[i] == "--bitrate" && i + 1 < args.Length && int.TryParse(args[++i], out int bitrate))
 			{
 				BitrateKbps = bitrate <= 0 ? 0 : Math.Clamp(bitrate, 500, 100_000);
+				continue;
+			}
+
+			if (args[i] == "--codec" && i + 1 < args.Length)
+			{
+				string value = args[++i].Trim().ToLowerInvariant();
+				if (value is "h264" or "h.264" or "avc")
+					Codec = FrameCodec.H264;
+				else if (value is "jpeg" or "jpg")
+					Codec = FrameCodec.Jpeg;
+				else
+					Console.WriteLine($"[warn] Unknown codec '{value}'; using JPEG.");
 				continue;
 			}
 		}

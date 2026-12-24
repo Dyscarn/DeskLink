@@ -5,7 +5,7 @@ namespace DeskLink.Core.Capture;
 /// <summary>
 /// Draws a DXGI pointer overlay onto a BGRA frame.
 /// </summary>
-internal static class CursorCompositor
+public static class CursorCompositor
 {
 	public static void Draw(
 		Span<byte> destination,

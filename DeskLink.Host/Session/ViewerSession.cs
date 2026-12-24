@@ -125,8 +125,8 @@ internal static class ViewerSession
 		await MessageWriter.WriteAsync(stream, MessageType.AuthSuccess, Encoding.UTF8.GetBytes("Authentication successful."), ct);
 
 		using DxgiScreenCapture capture = new();
-		using JpegFrameEncoder encoder = new(HostOptions.Quality);
 		Win32InputInjector injector = new();
+		IFrameEncoder encoder = CreateEncoder(status);
 
 		try
 		{
@@ -197,8 +197,31 @@ internal static class ViewerSession
 		}
 		finally
 		{
+			encoder.Dispose();
 			injector.ReleaseAll();
 		}
+	}
+
+	private static IFrameEncoder CreateEncoder(HostStatus status)
+	{
+		if (HostOptions.Codec == FrameCodec.H264)
+		{
+			try
+			{
+				H264FrameEncoder h264 = new(HostOptions.TargetFps, HostOptions.BitrateKbps);
+				status.AddEvent("info", "Encoding frames with H.264 (Media Foundation).");
+				return h264;
+			}
+			catch (Exception ex)
+			{
+				string warn = $"H.264 encoder unavailable, using JPEG: {ex.Message}";
+				Log.Warn("session", warn);
+				status.AddEvent("warn", warn);
+			}
+		}
+
+		status.AddEvent("info", "Encoding frames with JPEG.");
+		return new JpegFrameEncoder(HostOptions.Quality);
 	}
 
 	private static async Task ReadControlAsync(
@@ -513,7 +536,7 @@ internal static class ViewerSession
 		SslStream stream,
 		SemaphoreSlim writeLock,
 		DxgiScreenCapture capture,
-		JpegFrameEncoder encoder,
+		IFrameEncoder encoder,
 		HostStatus status,
 		Func<int> getMonitor,
 		CursorSuppressionState cursorState,
@@ -522,6 +545,9 @@ internal static class ViewerSession
 		CapturedFrame? lastSent = null;
 		bool? lastDrewCursor = null;
 		int activeMonitor = -1;
+		bool forceKeyframe = true;
+		IFrameEncoder current = encoder;
+		List<EncodedFrame> encodedFrames = [];
 
 		Stopwatch sw = Stopwatch.StartNew();
 		long lastStats = Environment.TickCount64;
@@ -536,126 +562,160 @@ internal static class ViewerSession
 		long nextFrameAt = Stopwatch.GetTimestamp();
 		long sentBytes = 0;
 
-		while (!ct.IsCancellationRequested)
+		try
 		{
-			int monitor = getMonitor();
-
-			if (monitor != activeMonitor)
+			while (!ct.IsCancellationRequested)
 			{
-				if (activeMonitor != -1)
+				int monitor = getMonitor();
+
+				if (monitor != activeMonitor)
 				{
-					Log.Info("session", $"Switching capture to monitor {monitor}.");
-					capture.ResetMonitor(monitor);
+					if (activeMonitor != -1)
+					{
+						Log.Info("session", $"Switching capture to monitor {monitor}.");
+						capture.ResetMonitor(monitor);
+					}
+
+					activeMonitor = monitor;
+					lastSent = null;
+					lastDrewCursor = false;
+					forceKeyframe = true;
 				}
 
-				activeMonitor = monitor;
-				lastSent = null;
-				lastDrewCursor = false;
-			}
+				long frameTicks = (long)(Stopwatch.Frequency / targetFps);
+				long t0 = sw.ElapsedMilliseconds;
+				int suppressRemaining = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS);
+				int captureTimeout = suppressRemaining > 0 ? Math.Min(1000, suppressRemaining + 1) : 1000;
+				CapturedFrame? frame = capture.CaptureAsync(monitor, captureTimeout);
+				long t1 = sw.ElapsedMilliseconds;
 
-			long frameTicks = (long)(Stopwatch.Frequency / targetFps);
-			long t0 = sw.ElapsedMilliseconds;
-			int suppressRemaining = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS);
-			int captureTimeout = suppressRemaining > 0 ? Math.Min(1000, suppressRemaining + 1) : 1000;
-			CapturedFrame? frame = capture.CaptureAsync(monitor, captureTimeout);
-			long t1 = sw.ElapsedMilliseconds;
+				bool drawCursor = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS) == 0;
+				bool cursorVisibilityChanged = lastDrewCursor != drawCursor;
 
-			bool drawCursor = cursorState.GetSuppressionRemainingMs(CURSOR_SUPPRESS_MS) == 0;
-			bool cursorVisibilityChanged = lastDrewCursor != drawCursor;
-
-			if (frame is null || (ReferenceEquals(frame, lastSent) && cursorVisibilityChanged))
-			{
-				skipped++;
-			}
-			else
-			{
-				CapturedFrame encodedFrame = drawCursor ? frame : frame with { Cursor = null };
-				bool hostCursorVisible = drawCursor && frame.Cursor is { Visible: true };
-
-				using SKData data = encoder.Encode(encodedFrame);
-				long t2 = sw.ElapsedMilliseconds;
-
-				try
+				if (frame is null || (ReferenceEquals(frame, lastSent) && cursorVisibilityChanged))
+					skipped++;
+				else
 				{
-					using CancellationTokenSource writeCts =
-						CancellationTokenSource.CreateLinkedTokenSource(ct);
-					writeCts.CancelAfter(WRITE_TIMEOUT_MS);
+					CapturedFrame encodedFrame = drawCursor ? frame : frame with { Cursor = null };
+					bool hostCursorVisible = drawCursor && frame.Cursor is { Visible: true };
 
-					await writeLock.WaitAsync(writeCts.Token);
+					encodedFrames.Clear();
+					try
+					{
+						current.Encode(encodedFrame, forceKeyframe, encodedFrames);
+					}
+					catch (Exception ex) when (current is H264FrameEncoder && !ct.IsCancellationRequested)
+					{
+						string warn = $"H.264 encoding failed, falling back to JPEG: {ex.Message}";
+						Log.Warn("session", warn);
+						status.AddEvent("warn", warn);
+						current.Dispose();
+						current = new JpegFrameEncoder(HostOptions.Quality);
+						encodedFrames.Clear();
+						current.Encode(encodedFrame, true, encodedFrames);
+					}
+
+					forceKeyframe = false;
+					long t2 = sw.ElapsedMilliseconds;
 
 					try
 					{
-						await MessageWriter.WriteFrameAsync(stream, frame, data.AsSpan(), hostCursorVisible, writeCts.Token);
+						using CancellationTokenSource writeCts =
+							CancellationTokenSource.CreateLinkedTokenSource(ct);
+						writeCts.CancelAfter(WRITE_TIMEOUT_MS);
+
+						await writeLock.WaitAsync(writeCts.Token);
+
+						try
+						{
+							foreach (EncodedFrame encoded in encodedFrames)
+							{
+								await MessageWriter.WriteFrameAsync(
+									stream,
+									frame,
+									encoded.Data,
+									encoded.Codec,
+									encoded.Keyframe,
+									hostCursorVisible,
+									writeCts.Token);
+
+								sent++;
+								sentBytes += encoded.Data.Length;
+							}
+						}
+						finally
+						{
+							writeLock.Release();
+						}
 					}
-					finally
+					catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 					{
-						writeLock.Release();
+						status.AddEvent("warn", "Frame writes stalled; ending the session.");
+						Log.Info("session", $"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
+						throw;
 					}
+
+					long t3 = sw.ElapsedMilliseconds;
+
+					captureMs += t1 - t0;
+					encodeMs += t2 - t1;
+					writeMs += t3 - t2;
+					lastSent = frame;
+					lastDrewCursor = drawCursor;
 				}
-				catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+
+				nextFrameAt += frameTicks;
+				long nowTicks = Stopwatch.GetTimestamp();
+				long behind = nowTicks - nextFrameAt;
+
+				if (behind > frameTicks * 2)
+					nextFrameAt = nowTicks;
+				else if (nextFrameAt > nowTicks)
+					await Task.Delay(TimeSpan.FromMilliseconds((nextFrameAt - nowTicks) * 1000.0 / Stopwatch.Frequency), ct);
+
+				long now = Environment.TickCount64;
+				if (now - lastStats >= 1000)
 				{
-					status.AddEvent("warn", "Frame writes stalled; ending the session.");
-					Log.Info("session", $"Viewer stopped reading frames; no write completed in {WRITE_TIMEOUT_MS / 1000}s. Ending the session.");
-					throw;
+					double elapsedSec = (now - lastStats) / 1000.0;
+					double avgWorkMs = sent > 0 ? (double)(encodeMs + writeMs) / sent : 0;
+
+					tuner.Update(new StreamSample(
+						avgWorkMs,
+						sentBytes / elapsedSec,
+						10,
+						(int)maxFps,
+						30,
+						HostOptions.Quality,
+						HostOptions.BitrateKbps
+					));
+
+					double actualFps = sent / elapsedSec;
+
+					status.UpdateStream(new HostStreamStats(
+						tuner.Quality,
+						actualFps,
+						sentBytes / elapsedSec,
+						sent,
+						skipped,
+						avgWorkMs));
+
+					targetFps = tuner.TargetFps;
+					if (current is JpegFrameEncoder jpegEncoder && jpegEncoder.Quality != tuner.Quality)
+						jpegEncoder.Quality = tuner.Quality;
+
+					Util.WriteLineVerbose($"sent {sent} skipped {skipped} | monitor {activeMonitor} | codec {current.Codec} | q {tuner.Quality} | target {targetFps:0} fps | {sentBytes / elapsedSec / 1024:0} KB/s | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms");
+
+					sent = skipped = 0;
+					sentBytes = 0;
+					captureMs = encodeMs = writeMs = 0;
+					lastStats = now;
 				}
-
-				long t3 = sw.ElapsedMilliseconds;
-
-				captureMs += t1 - t0;
-				encodeMs += t2 - t1;
-				writeMs += t3 - t2;
-				sent++;
-				sentBytes += data.AsSpan().Length;
-				lastSent = frame;
-				lastDrewCursor = drawCursor;
 			}
-
-			nextFrameAt += frameTicks;
-			long nowTicks = Stopwatch.GetTimestamp();
-			long behind = nowTicks - nextFrameAt;
-
-			if (behind > frameTicks * 2)
-				nextFrameAt = nowTicks;
-			else if (nextFrameAt > nowTicks)
-				await Task.Delay(TimeSpan.FromMilliseconds((nextFrameAt - nowTicks) * 1000.0 / Stopwatch.Frequency), ct);
-
-			long now = Environment.TickCount64;
-			if (now - lastStats >= 1000)
-			{
-				double elapsedSec = (now - lastStats) / 1000.0;
-				double avgWorkMs = sent > 0 ? (double)(encodeMs + writeMs) / sent : 0;
-
-				tuner.Update(new StreamSample(
-					avgWorkMs,
-					sentBytes / elapsedSec,
-					10,
-					(int)maxFps,
-					30,
-					HostOptions.Quality,
-					HostOptions.BitrateKbps
-				));
-
-				double actualFps = sent / elapsedSec;
-
-				status.UpdateStream(new HostStreamStats(
-					tuner.Quality,
-					actualFps,
-					sentBytes / elapsedSec,
-					sent,
-					skipped,
-					avgWorkMs));
-
-				targetFps = tuner.TargetFps;
-				if (encoder.Quality != tuner.Quality)
-					encoder.Quality = tuner.Quality;
-
-				Util.WriteLineVerbose($"sent {sent} skipped {skipped} | monitor {activeMonitor} | q {tuner.Quality} | target {targetFps:0} fps | {sentBytes / elapsedSec / 1024:0} KB/s | capture {captureMs} ms, encode {encodeMs} ms, write {writeMs} ms");
-
-				sent = skipped = 0;
-				sentBytes = 0;
-				captureMs = encodeMs = writeMs = 0;
-				lastStats = now;
-			}
+		}
+		finally
+		{
+			if (!ReferenceEquals(current, encoder))
+				current.Dispose();
 		}
 	}
 
