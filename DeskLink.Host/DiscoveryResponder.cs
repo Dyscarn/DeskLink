@@ -9,6 +9,8 @@ namespace DeskLink.Host;
 internal sealed class DiscoveryResponder : IDisposable
 {
 	private const int MIN_REPLY_INTERVAL_MS = 50;
+	private const int REMEMBER_VIEWER_MS = 5_000;
+	private const int MAX_REMEMBERED_VIEWERS = 64;
 
 	private readonly UdpClient _udp;
 	private readonly CancellationTokenSource _cts;
@@ -16,6 +18,7 @@ internal sealed class DiscoveryResponder : IDisposable
 	private readonly string _hostName;
 	private readonly int _tcpPort;
 	private readonly IPAddress? _advertisedAddress;
+	private readonly Dictionary<IPEndPoint, long> _recentViewers = [];
 	private int _disposed;
 
 	private DiscoveryResponder(
@@ -93,6 +96,8 @@ internal sealed class DiscoveryResponder : IDisposable
 			if ((now - lastReply).TotalMilliseconds < MIN_REPLY_INTERVAL_MS)
 				continue;
 
+			RememberViewer(result.RemoteEndPoint);
+
 			lastReply = now;
 
 			try
@@ -108,6 +113,52 @@ internal sealed class DiscoveryResponder : IDisposable
 				break;
 			}
 		}
+
+		await SendGoodbyeAsync();
+	}
+
+	private void RememberViewer(IPEndPoint endpoint)
+	{
+		long now = Environment.TickCount64;
+
+		foreach (IPEndPoint stale in _recentViewers
+			.Where(kv => now - kv.Value < REMEMBER_VIEWER_MS)
+			.Select(kv => kv.Key)
+			.ToArray())
+			_recentViewers.Remove(stale);
+
+		if (!_recentViewers.ContainsKey(endpoint) && _recentViewers.Count >= MAX_REMEMBERED_VIEWERS)
+			return;
+
+		_recentViewers[endpoint] = now;
+	}
+
+	private async Task SendGoodbyeAsync()
+	{
+		if (_recentViewers.Count == 0)
+			return;
+
+		byte[] payload = DiscoveryProtocol.CreateGoodbye(_advertisedAddress);
+		long now = Environment.TickCount64;
+
+		foreach ((IPEndPoint endpoint, long seen) in _recentViewers)
+		{
+			if (now - seen > REMEMBER_VIEWER_MS)
+				continue;
+
+			try
+			{
+				await _udp.SendAsync(payload, payload.Length, endpoint);
+			}
+			catch (SocketException)
+			{
+				// Viewer may have disappeared; goodbye is best effort
+			}
+			catch (ObjectDisposedException)
+			{
+				return;
+			}
+		}
 	}
 
 	public void Dispose()
@@ -116,7 +167,6 @@ internal sealed class DiscoveryResponder : IDisposable
 			return;
 
 		_cts.Cancel();
-		_udp.Dispose();
 
 		try
 		{
@@ -126,6 +176,8 @@ internal sealed class DiscoveryResponder : IDisposable
 		{
 			// shutdown races are expected
 		}
+		
+		_udp.Dispose();
 
 		if (_task.IsCompleted)
 			_cts.Dispose();

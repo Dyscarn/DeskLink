@@ -139,18 +139,29 @@ internal sealed class HostDiscovery : IDisposable
 				continue;
 			}
 
+			if (DiscoveryProtocol.TryDecodeGoodbye(result.Buffer, out DiscoveryGoodbye goodbye))
+			{
+				string? goodbyeAddress = goodbye.AdvertisedAddress ?? result.RemoteEndPoint.Address.ToString();
+
+				if (TryParseIPv4(goodbyeAddress, out IPAddress? parsed))
+					lock (_lock)
+						_hosts.Remove(parsed!.ToString());
+
+				continue;
+			}
+
 			if (!DiscoveryProtocol.TryDecodeResponse(result.Buffer, out DiscoveryResponse response))
 				continue;
 
 			string? addressText = response.AdvertisedAddress ?? result.RemoteEndPoint.Address.ToString();
 
-			if (!IPAddress.TryParse(addressText, out IPAddress? address) || address.AddressFamily != AddressFamily.InterNetwork)
+			if (!TryParseIPv4(addressText, out IPAddress? address))
 				continue;
 
 			bool pinned;
 			try
 			{
-				pinned = AuthenticationUtil.LoadPinnedFingerprint(address.ToString()) != null;
+				pinned = AuthenticationUtil.LoadPinnedFingerprint(address!.ToString()) != null;
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{
@@ -158,7 +169,7 @@ internal sealed class HostDiscovery : IDisposable
 			}
 
 			DiscoveredHost host = new(
-				address.ToString(),
+				address!.ToString(),
 				response.HostName,
 				response.TcpPort,
 				pinned,
@@ -168,6 +179,13 @@ internal sealed class HostDiscovery : IDisposable
 			lock (_lock)
 				_hosts[host.Address] = host;
 		}
+	}
+
+	private static bool TryParseIPv4(string? text, out IPAddress? address)
+	{
+		address = null;
+
+		return IPAddress.TryParse(text, out address) && address.AddressFamily == AddressFamily.InterNetwork;
 	}
 
 	public IReadOnlyList<DiscoveredHost> Snapshot()

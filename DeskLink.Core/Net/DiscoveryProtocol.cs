@@ -5,6 +5,7 @@ using System.Text;
 namespace DeskLink.Core.Net;
 
 public sealed record DiscoveryResponse(string HostName, int TcpPort, string? AdvertisedAddress);
+public sealed record DiscoveryGoodbye(string? AdvertisedAddress);
 
 public static class DiscoveryProtocol
 {
@@ -15,6 +16,7 @@ public static class DiscoveryProtocol
 
 	private static ReadOnlySpan<byte> QueryMagic => "DLD1Q"u8;
 	private static ReadOnlySpan<byte> ResponseMagic => "DLD1R"u8;
+	private static ReadOnlySpan<byte> GoodbyeMagic => "DLD1B"u8;
 
 	public static byte[] CreateQuery() => QueryMagic.ToArray();
 	public static bool IsQuery(ReadOnlySpan<byte> data) => data.SequenceEqual(QueryMagic);
@@ -99,6 +101,59 @@ public static class DiscoveryProtocol
 		}
 
 		response = new DiscoveryResponse(hostName, tcpPort, advertisedAddress);
+		return true;
+	}
+
+	public static byte[] CreateGoodbye(IPAddress? advertisedAddress)
+	{
+		bool hasAddress = advertisedAddress != null && advertisedAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+
+		byte[] addressBytes = hasAddress ? advertisedAddress!.GetAddressBytes() : [];
+		byte[] buffer = new byte[5 + 1 + 1 + addressBytes.Length];
+		int offset = 0;
+
+		GoodbyeMagic.CopyTo(buffer.AsSpan(offset));
+		offset += 5;
+
+		buffer[offset++] = VERSION;
+		buffer[offset++] = (byte)addressBytes.Length;
+
+		addressBytes.CopyTo(buffer.AsSpan(offset));
+
+		return buffer;
+	}
+
+	const int goodbyeHeaderSize = 5 + 1 + 1;
+	public static bool TryDecodeGoodbye(ReadOnlySpan<byte> data, out DiscoveryGoodbye goodbye)
+	{
+		goodbye = null!;
+
+		if (data.Length < goodbyeHeaderSize)
+			return false;
+
+		if (!data[..5].SequenceEqual(GoodbyeMagic))
+			return false;
+
+		if (data[5] != VERSION)
+			return false;
+
+		int addressLength = data[6];
+
+		if (addressLength is not (0 or 4))
+			return false;
+
+		if (data.Length != goodbyeHeaderSize + addressLength)
+			return false;
+
+		string? advertisedAddress = null;
+
+		if (addressLength == 4)
+		{
+			IPAddress address = new(data.Slice(goodbyeHeaderSize, 4));
+			advertisedAddress = address.ToString();
+		}
+
+		goodbye = new DiscoveryGoodbye(advertisedAddress);
 		return true;
 	}
 }

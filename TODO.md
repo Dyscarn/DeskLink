@@ -40,7 +40,7 @@
 - [ ] Phase 4 - Optional / Stretch
     - [x] Clipboard sync (text)
     - [x] Automated tests
-    - [ ] Host goodbye packet (to instantly remove that Host from the Viewer list)
+    - [x] Host goodbye packet (to instantly remove that Host from the Viewer list)
     - [ ] Firewall boostrap + packaging (easier Firewall setup)
 	- [ ] Linux host
 		- [ ] Extract platform abstractions
