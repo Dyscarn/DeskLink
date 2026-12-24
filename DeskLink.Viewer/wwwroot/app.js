@@ -184,6 +184,15 @@ function fitCanvasToStage() {
 async function enterFullscreen() {
 	if (isFullscreen())
 		return;
+	
+	try {
+		await document.documentElement.requestFullscreen({
+			keyboardLock: "browser"
+		});
+		return;
+	} catch (err) {
+		console.warn("Fullscreen with keyboardLock option failed", err);
+	}
 
 	try {
 		await document.documentElement.requestFullscreen();
@@ -199,7 +208,7 @@ async function enterFullscreen() {
 		try {
 			await navigator.keyboard.lock();
 		} catch (err) {
-			console.warn("Keyboard lock unavailable; Escape and browser shortcuts stay local", err);
+			console.warn("Keyboard lock API unavailable; Escape and browser shortcuts stay local", err);
 		}
 	}
 }
